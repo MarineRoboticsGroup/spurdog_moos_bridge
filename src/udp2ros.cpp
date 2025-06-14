@@ -145,12 +145,16 @@ private:
     {
         double x, y, z, w;
     };
-    Quaternion rpyToQuaternion(double roll, double pitch, double yaw)
+    // Function to convert roll, pitch, yaw to quaternion (with an argument for degrees or radians)
+    Quaternion rpyToQuaternion(double roll, double pitch, double yaw, bool degrees = true)
     {
-        // Convert roll, pitch, yaw to radians
-        roll = roll * (M_PI / 180);
-        pitch = pitch * (M_PI / 180);
-        yaw = yaw * (M_PI / 180);
+        if (degrees)
+        {
+            // Convert degrees to radians
+            roll = roll * (M_PI / 180);
+            pitch = pitch * (M_PI / 180);
+            yaw = yaw * (M_PI / 180);
+        }
         // Calculate the quaternion components
         double cy = cos(yaw * 0.5);
         double sy = sin(yaw * 0.5);
@@ -167,6 +171,29 @@ private:
 
         return q;
     }
+
+    // Quaternion rpyToQuaternion(double roll, double pitch, double yaw)
+    // {
+    //     // Convert roll, pitch, yaw to radians
+    //     roll = roll * (M_PI / 180);
+    //     pitch = pitch * (M_PI / 180);
+    //     yaw = yaw * (M_PI / 180);
+    //     // Calculate the quaternion components
+    //     double cy = cos(yaw * 0.5);
+    //     double sy = sin(yaw * 0.5);
+    //     double cp = cos(pitch * 0.5);
+    //     double sp = sin(pitch * 0.5);
+    //     double cr = cos(roll * 0.5);
+    //     double sr = sin(roll * 0.5);
+
+    //     Quaternion q;
+    //     q.w = cr * cp * cy + sr * sp * sy;
+    //     q.x = sr * cp * cy - cr * sp * sy;
+    //     q.y = cr * sp * cy + sr * cp * sy;
+    //     q.z = cr * cp * sy - sr * sp * cy;
+
+    //     return q;
+    // }
     // Function to convert HDOP to covariance
     boost::array<double, 9> hdopToCovariance(double hdop, double sigma_h)
     {
@@ -277,11 +304,33 @@ private:
     }
 
     // Function to publish mission state messages
-    // TODO: I think this publishes just the values, which is problematic because it's shared by IN_WATER and MISSION_STATE
+    // TODO: This is actually just an IN_WATER message, so we should rename it
     void publishMissionState(const std::string &key, const std::string &value)
     {
         std_msgs::String msg;
-        msg.data = value;
+        // IN_WATER has bistable values ("true" or "false"). String shoudl be "True" or "False"
+        if (key == "IN_WATER")
+        {
+            // Convert the value to a more readable format
+            if (value == "true")
+            {
+                msg.data = "True";
+            }
+            else if (value == "false")
+            {
+                msg.data = "False";
+            }
+            else
+            {
+                ROS_WARN("Unexpected value for IN_WATER: %s", value.c_str());
+                msg.data = "Unknown";
+            }
+        }
+        else
+        {
+            // For other mission state keys, just use the value as is
+            msg.data = value;
+        }
         // Log completion of message
         ROS_INFO("Built MissionState message...");
         // Publish the message
@@ -299,7 +348,7 @@ private:
         msg.pose.position.y = nav_data.at("NAV_Y");
         msg.pose.position.z = nav_data.at("NAV_DEPTH");
         // Convert roll, pitch, yaw to quaternion
-        Quaternion q = rpyToQuaternion(nav_data.at("NAV_ROLL"), nav_data.at("NAV_PITCH"), nav_data.at("NAV_YAW"));
+        Quaternion q = rpyToQuaternion(nav_data.at("NAV_ROLL"), nav_data.at("NAV_PITCH"), nav_data.at("NAV_YAW"), true);
         msg.pose.orientation.x = q.x;
         msg.pose.orientation.y = q.y;
         msg.pose.orientation.z = q.z;
@@ -385,6 +434,7 @@ private:
         {
             // Set the message header
             msg.header.stamp = convertUDPTimestamp2ROS(imu_data[0]);
+            msg.header.frame_id = "navigator_ahrs"; // Set the frame_id for the IMU message
             // Set the orientation
             msg.orientation.x = imu_data[18];
             msg.orientation.y = imu_data[19];
@@ -400,7 +450,8 @@ private:
             msg.linear_acceleration.z = imu_data[9];
 
             // Log completion of message
-            ROS_INFO("Built IMU message for navigator_ahrs...");
+            ROS_INFO("Built IMU message for cv7_ahrs at time %f...",
+                     msg.header.stamp.toSec());
             // Publish the message
             publisher_imu_.publish(msg);
             ROS_INFO("Sent IMU message for navigator_ahrs...");
@@ -457,14 +508,15 @@ private:
             //     << roll << "," << pitch << "," << yaw << "," << heading << ","
             //     << quat[0] << "," << quat[1] << "," << quat[2] << "," << quat[3];
             // return oss.str();
-
+            ROS_INFO("Received CV7 data: %s", clean_contents.c_str());
             // Set the message header
             ros::Time corrected_time = convertUDPTimestamp2ROS(imu_data[0]) - imu_time_offset;//verified
             msg.header.stamp = corrected_time;
+            msg.header.frame_id = "cv7_ahrs"; // Set the frame_id for the IMU message
             // Set the orientation from rpy
             // Assuming imu_data[10] is roll, imu_data[11] is pitch, imu_data[12] is yaw
-            // Convert roll, pitch, yaw to quaternion
-            Quaternion q = rpyToQuaternion(imu_data[10], imu_data[11], imu_data[12]);
+            // Convert roll, pitch, yaw to quaternion (assuming in rads)
+            Quaternion q = rpyToQuaternion(imu_data[10], imu_data[11], imu_data[12],false);
             msg.orientation.x = q.x;
             msg.orientation.y = q.y;
             msg.orientation.z = q.z;
@@ -484,9 +536,9 @@ private:
                      msg.angular_velocity.x, msg.angular_velocity.y,
                      msg.angular_velocity.z);
             // Set the linear acceleration
-            msg.linear_acceleration.x = imu_data[4]; //imu_data[3] MagZ on 12June (looks right in data)
-            msg.linear_acceleration.y = imu_data[5]; //imu_data[4] AccX on 12June
-            msg.linear_acceleration.z = imu_data[6]; //imu_data[5] AccY on 12June
+            msg.linear_acceleration.x = 9.8066*imu_data[4]; //imu_data[3] MagZ on 12June (looks right in data)
+            msg.linear_acceleration.y = 9.8066*imu_data[5]; //imu_data[4] AccX on 12June
+            msg.linear_acceleration.z = 9.8066*imu_data[6]; //imu_data[5] AccY on 12June
             ROS_INFO("IMU linear acceleration set to: [%2f, %2f, %2f]",
                      msg.linear_acceleration.x, msg.linear_acceleration.y,
                      msg.linear_acceleration.z);
