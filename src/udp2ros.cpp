@@ -729,7 +729,7 @@ int main(int argc, char **argv)
     int dvl_sleep_time_ms = 50;
     // Create UDPToROSPublisher instances for each message type
     UDPToROSPublisher pub_moosdb(nh, "192.168.10.255", 9100, moos_sleep_time_ms, "moosdb", ""); // Note: this xmits several ros topics
-    //UDPToROSPublisher pub_nav_ahrs(nh, "192.168.10.255", 9101, ahrs_sleep_time_ms, "navigator_ahrs", "navigator_ahrs");
+    UDPToROSPublisher pub_nav_ahrs(nh, "192.168.10.255", 9101, ahrs_sleep_time_ms, "navigator_ahrs", "navigator_ahrs");
     //UDPToROSPublisher pub_dvl_pdx(nh, "192.168.10.255", 9102, dvl_sleep_time_ms, "dvl_pdx", "dvl_pdx");
     UDPToROSPublisher pub_nav_cv7(nh, "192.168.10.255", 9104, cv7_sleep_time_ms, "cv7_ahrs", "cv7_ahrs");
     // Create a ROSToUDP publisher for the nav_est topic
@@ -738,11 +738,11 @@ int main(int argc, char **argv)
 
     std::thread t1([&]()
         { pub_moosdb.run(); });
-    // std::thread t2([&]()
-    //     { pub_nav_ahrs.run(); });
     std::thread t2([&]()
-        { pub_nav_cv7.run(); });
+        { pub_nav_ahrs.run(); });
     std::thread t3([&]()
+        { pub_nav_cv7.run(); });
+    std::thread t4([&]()
         { pub_led.run(); });
     // std::thread t3([&]()
     //     { pub_dvl_pdx.run(); });
@@ -751,6 +751,7 @@ int main(int argc, char **argv)
     t1.join();
     t2.join();
     t3.join();
+    t4.join();
     // Join other threads here
 
     return 0;
