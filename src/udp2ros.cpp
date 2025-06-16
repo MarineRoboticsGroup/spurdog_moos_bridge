@@ -28,7 +28,7 @@ public:
     {
         m_start_time = ros::Time::now(); // Initialize start time
         // Log the node type and start time
-        ROS_INFO("UDPToROSPublisher initialized over Port: %d, Message Type: %s, Topic: %s with Time Offset: %u.%09u",
+        ROS_INFO("UDPToROSPublisher initialized over IP: %s, Port: %d, Message Type: %s, Topic: %s with Time Offset: %u.%09u",
             ip.c_str(), port, message_type_.c_str(), topic.c_str(), m_start_time.sec, m_start_time.nsec);
 
         // Initialize publishers based on message type
@@ -230,7 +230,16 @@ private:
             std::getline(ss_item, value);
             // Log the parsing
             ROS_INFO("Parsed MOOSDB Message: %s is %s at %s", key.c_str(), value.c_str(), timestamp.c_str());
-
+            if (moosdb_time_offset.isZero())
+            {
+                ros::Time initial_msg_time = convertUDPTimestamp2ROS(std::stod(timestamp));
+                ros::Time local_ros_time = ros::Time::now();
+                moosdb_time_offset = initial_msg_time - local_ros_time;
+                // Log the time offset
+                ROS_INFO("MOOSDB time offset set to: %f", moosdb_time_offset.toSec());
+            }
+            // Convet the string timestamp to ros::Time
+            double msg_time_sec = (convertUDPTimestamp2ROS(std::stod(timestamp)) - moosdb_time_offset).toSec();
             // If its In Water key, publish it right away
             if (inWaterKeys.find(key) != inWaterKeys.end())
             {
@@ -246,7 +255,7 @@ private:
                 // Add that key-value pair to the nav state map
                 nav_data_map[key] = data;
                 // update the buffer timestamp
-                nav_data_map["timestamp"] = std::stod(timestamp);
+                nav_data_map["timestamp"] = msg_time_sec;
                 // Check if the buffer is full
                 if (nav_data_map.size() == 7) // 6 keys + timestamp
                 {
@@ -265,7 +274,7 @@ private:
                 // Add that key-value pair to the gps map
                 gps_data_map[key] = data;
                 // update the buffer timestamp
-                gps_data_map["timestamp"] = std::stod(timestamp);
+                gps_data_map["timestamp"] = msg_time_sec;
                 // Check if the buffer is full
                 if (gps_data_map.size() == 4) // 3 keys + timestamp
                 {
@@ -323,8 +332,9 @@ private:
     void publishNavState(const std::map<std::string, double> &nav_data)
     {
         geometry_msgs::PoseStamped msg;
-        // Set the message header
-        msg.header.stamp = convertUDPTimestamp2ROS(nav_data.at("timestamp"));
+        // Set the message header from the timestamp float sec into rostime
+        msg.header.stamp = ros::Time(nav_data.at("timestamp"));
+        msg.header.frame_id = "navigator_ahrs"; // Set the frame_id for the PoseStamped message
         // Set the position data
         msg.pose.position.y = nav_data.at("NAV_Y");
         msg.pose.position.z = nav_data.at("NAV_DEPTH");
@@ -346,7 +356,8 @@ private:
     {
         geometry_msgs::PoseWithCovarianceStamped msg;
         // Set the message header
-        msg.header.stamp = convertUDPTimestamp2ROS(gps_data.at("timestamp"));
+        msg.header.stamp = ros::Time(gps_data.at("timestamp"));
+        msg.header.frame_id = "gps"; // Set the frame_id for the PoseWithCovarianceStamped message
         // Set the GPS data
         msg.pose.pose.position.x = gps_data.at("NAV_X_GPS");
         msg.pose.pose.position.y = gps_data.at("NAV_Y_GPS");
