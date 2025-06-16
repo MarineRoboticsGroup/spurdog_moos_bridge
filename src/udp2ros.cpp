@@ -536,9 +536,9 @@ private:
                      msg.angular_velocity.x, msg.angular_velocity.y,
                      msg.angular_velocity.z);
             // Set the linear acceleration
-            msg.linear_acceleration.x = 9.8066*imu_data[4]; //imu_data[3] MagZ on 12June (looks right in data)
-            msg.linear_acceleration.y = 9.8066*imu_data[5]; //imu_data[4] AccX on 12June
-            msg.linear_acceleration.z = 9.8066*imu_data[6]; //imu_data[5] AccY on 12June
+            msg.linear_acceleration.x = imu_data[4]; //imu_data[3] MagZ on 12June (looks right in data)
+            msg.linear_acceleration.y = imu_data[5]; //imu_data[4] AccX on 12June
+            msg.linear_acceleration.z = imu_data[6]; //imu_data[5] AccY on 12June
             ROS_INFO("IMU linear acceleration set to: [%2f, %2f, %2f]",
                      msg.linear_acceleration.x, msg.linear_acceleration.y,
                      msg.linear_acceleration.z);
@@ -729,21 +729,21 @@ int main(int argc, char **argv)
     int dvl_sleep_time_ms = 50;
     // Create UDPToROSPublisher instances for each message type
     UDPToROSPublisher pub_moosdb(nh, "192.168.10.255", 9100, moos_sleep_time_ms, "moosdb", ""); // Note: this xmits several ros topics
-    //UDPToROSPublisher pub_nav_ahrs(nh, "192.168.10.255", 9101, ahrs_sleep_time_ms, "navigator_ahrs", "navigator_ahrs");
+    UDPToROSPublisher pub_nav_ahrs(nh, "192.168.10.255", 9101, ahrs_sleep_time_ms, "navigator_ahrs", "navigator_ahrs");
     //UDPToROSPublisher pub_dvl_pdx(nh, "192.168.10.255", 9102, dvl_sleep_time_ms, "dvl_pdx", "dvl_pdx");
     UDPToROSPublisher pub_nav_cv7(nh, "192.168.10.255", 9104, cv7_sleep_time_ms, "cv7_ahrs", "cv7_ahrs");
     // Create a ROSToUDP publisher for the nav_est topic
     //ROSToUDPPublisher pub_nav_est(nh, "nav_est", "192.168.10.255", 9105);
-    ROSToUDPPublisher pub_led(nh, "led_command", "192.168.10.255", 9105);
+    // ROSToUDPPublisher pub_led(nh, "led_command", "192.168.10.255", 9105);
 
     std::thread t1([&]()
         { pub_moosdb.run(); });
-    // std::thread t2([&]()
-    //     { pub_nav_ahrs.run(); });
     std::thread t2([&]()
-        { pub_nav_cv7.run(); });
+        { pub_nav_ahrs.run(); });
     std::thread t3([&]()
-        { pub_led.run(); });
+        { pub_nav_cv7.run(); });
+    // std::thread t3([&]()
+    //     { pub_led.run(); });
     // std::thread t3([&]()
     //     { pub_dvl_pdx.run(); });
     // Add more threads for other publishers here
