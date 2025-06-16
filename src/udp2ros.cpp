@@ -27,16 +27,15 @@ public:
         : socket_client(ip, port), message_type_(messageType), m_thread_sleep_time(ms_sleep_time)
     {
         m_start_time = ros::Time::now(); // Initialize start time
-        ROS_INFO("Node start time set to: %u.%09u", m_start_time.sec, m_start_time.nsec);
-
-        // Log when we're initializing the publisher
-        ROS_INFO("Initializing UDPToROSPublisher for message type: %s", message_type_.c_str());
+        // Log the node type and start time
+        ROS_INFO("UDPToROSPublisher initialized over Port: %d, Message Type: %s, Topic: %s with Time Offset: %u.%09u",
+            ip.c_str(), port, message_type_.c_str(), topic.c_str(), m_start_time.sec, m_start_time.nsec);
 
         // Initialize publishers based on message type
         if (message_type_ == "moosdb")
         {
             publisher_nav_state_ = nh.advertise<geometry_msgs::PoseStamped>("nav_state", 10);
-            publisher_mission_state_ = nh.advertise<std_msgs::String>("mission_state", 10);
+            publisher_in_water_flag_ = nh.advertise<std_msgs::String>("in_water", 10);
             publisher_gps_ = nh.advertise<geometry_msgs::PoseWithCovarianceStamped>("gps", 10);
         }
         else if (message_type_ == "string")
@@ -122,7 +121,7 @@ public:
 private:
     SocketClient socket_client; // Instance of your SocketClient
     ros::Publisher publisher_nav_state_;
-    ros::Publisher publisher_mission_state_;
+    ros::Publisher publisher_in_water_flag_;
     ros::Publisher publisher_gps_;
     // Publishers for other ports
     ros::Publisher publisher_string_;
@@ -131,14 +130,19 @@ private:
     std::string message_type_;
     std::mutex m_ros_lock;
     int m_thread_sleep_time;
-    ros::Time m_start_time; // Start time for the node
-    ros::Duration imu_time_offset;
+    // For gross correction between UDP and ROS time
+    ros::Time m_start_time;
+    // For fine correction between the publisher (with its own time) and local ROS time
+    ros::Duration moosdb_time_offset; // MOOSDB time offset (MOOSDB - local ROS time)
+    ros::Duration cv7_ahrs_time_offset; // For CV7 AHRS time offset (CV7 - local ROS time)
+    ros::Duration navigator_ahrs_time_offset; // For Navigator AHRS time offset (Navigator AHRS - local ROS time)
+    ros::Duration dvl_time_offset; // For DVL PDx time offset (DVL PDx - local ROS time)
     // Function to convert udp timestamp to ros::Time format
     ros::Time convertUDPTimestamp2ROS(double udp_timestamp)
     {
         // Convert the timestamp to a ros::Time object
-        double offset = udp_timestamp - m_start_time.toSec();
-        return ros::Time::now() + ros::Duration(offset);
+        double start_time_correction = udp_timestamp - m_start_time.toSec();
+        return ros::Time::now() + ros::Duration(start_time_correction);
     }
     // Function to convert roll, pitch, yaw to quaternion
     struct Quaternion
@@ -172,28 +176,6 @@ private:
         return q;
     }
 
-    // Quaternion rpyToQuaternion(double roll, double pitch, double yaw)
-    // {
-    //     // Convert roll, pitch, yaw to radians
-    //     roll = roll * (M_PI / 180);
-    //     pitch = pitch * (M_PI / 180);
-    //     yaw = yaw * (M_PI / 180);
-    //     // Calculate the quaternion components
-    //     double cy = cos(yaw * 0.5);
-    //     double sy = sin(yaw * 0.5);
-    //     double cp = cos(pitch * 0.5);
-    //     double sp = sin(pitch * 0.5);
-    //     double cr = cos(roll * 0.5);
-    //     double sr = sin(roll * 0.5);
-
-    //     Quaternion q;
-    //     q.w = cr * cp * cy + sr * sp * sy;
-    //     q.x = sr * cp * cy - cr * sp * sy;
-    //     q.y = cr * sp * cy + sr * cp * sy;
-    //     q.z = cr * cp * sy - sr * sp * cy;
-
-    //     return q;
-    // }
     // Function to convert HDOP to covariance
     boost::array<double, 9> hdopToCovariance(double hdop, double sigma_h)
     {
@@ -233,7 +215,7 @@ private:
         std::stringstream ss(contents);
         std::string item;
         // Define the MOOSDB keys we're interested in
-        const std::unordered_set<std::string> missionStateKeys = {"IN_WATER"};
+        const std::unordered_set<std::string> inWaterKeys = {"IN_WATER"};
         const std::unordered_set<std::string> navStateKeys = {"NAV_X", "NAV_Y", "NAV_DEPTH", "NAV_ROLL", "NAV_PITCH", "NAV_YAW"};
         const std::unordered_set<std::string> gpsKeys = {"NAV_X_GPS", "NAV_Y_GPS", "HDOP"};
 
@@ -249,13 +231,13 @@ private:
             // Log the parsing
             ROS_INFO("Parsed MOOSDB Message: %s is %s at %s", key.c_str(), value.c_str(), timestamp.c_str());
 
-            // If its mission state key, publish it right away
-            if (missionStateKeys.find(key) != missionStateKeys.end())
+            // If its In Water key, publish it right away
+            if (inWaterKeys.find(key) != inWaterKeys.end())
             {
-                // Log the mission state value
-                ROS_INFO("Mission State - %s: %s", key.c_str(), value.c_str());
-                // Publish the mission state
-                publishMissionState(key, value);
+                // Log the In Water value
+                ROS_INFO("In Water - %s: %s", key.c_str(), value.c_str());
+                // Publish the In Water
+                publishInWaterFlag(key, value);
             }
             else if (navStateKeys.find(key) != navStateKeys.end())
             {
@@ -303,9 +285,8 @@ private:
         }
     }
 
-    // Function to publish mission state messages
-    // TODO: This is actually just an IN_WATER message, so we should rename it
-    void publishMissionState(const std::string &key, const std::string &value)
+    // Function to publish in-water flag messages
+    void publishInWaterFlag(const std::string &key, const std::string &value)
     {
         std_msgs::String msg;
         // IN_WATER has bistable values ("true" or "false"). String shoudl be "True" or "False"
@@ -328,14 +309,14 @@ private:
         }
         else
         {
-            // For other mission state keys, just use the value as is
+            // For other In Water keys, just use the value as is
             msg.data = value;
         }
         // Log completion of message
-        ROS_INFO("Built MissionState message...");
+        ROS_INFO("Built InWater message...");
         // Publish the message
-        publisher_mission_state_.publish(msg);
-        ROS_INFO("Sent MissionState message...");
+        publisher_in_water_flag_.publish(msg);
+        ROS_INFO("Sent InWater message...");
     }
 
     // Function to publish navigation state messages
@@ -409,10 +390,6 @@ private:
         // Strip the leading and trailing characters from the UDP-streamed data
         std::string clean_contents = trimUDPData(contents);
         // Parse the contents string into IMU message fields.
-        // Assuming contents are formatted as follows (from vNavigatorAHRS.hpp):
-        // "[0]timestamp, [1]compass_x, [2]compass_y, [3]compass_z, [4]mag_x, [5]mag_y,
-        // [6]mag_z, [7]accel_x, [8]accel_y, [9]accel_z, [10]gyro_x, [11]gyro_y, [12]gyro_z,
-        // [13]roll, [14]pitch, [15]yaw, [16]heading, [17]quat_w, [18]quat_x, [19]quat_y, [20]quat_z"
         sensor_msgs::Imu msg;
         std::istringstream ss(clean_contents);
         std::string item;
@@ -432,8 +409,21 @@ private:
         // Check if we have enough data
         if (imu_data.size() >= 21)
         {
+            // Assuming contents are formatted as follows (from vNavigatorAHRS.hpp):
+            // "[0]timestamp, [1]compass_x, [2]compass_y, [3]compass_z, [4]mag_x, [5]mag_y,
+            // [6]mag_z, [7]accel_x, [8]accel_y, [9]accel_z, [10]gyro_x, [11]gyro_y, [12]gyro_z,
+            // [13]roll, [14]pitch, [15]yaw, [16]heading, [17]quat_w, [18]quat_x, [19]quat_y, [20]quat_z"
+            // If this is the navigator_ahrs_time_offset is not set, set it to the first timestamp
+            if (navigator_ahrs_time_offset.isZero())
+            {
+                ros::Time initial_msg_time = convertUDPTimestamp2ROS(imu_data[0]);
+                ros::Time local_ros_time = ros::Time::now();
+                navigator_ahrs_time_offset = initial_msg_time - local_ros_time;
+                // Log the time offset
+                ROS_INFO("Navigator time offset set to: %f", navigator_ahrs_time_offset.toSec());
+            }
             // Set the message header
-            msg.header.stamp = convertUDPTimestamp2ROS(imu_data[0]);
+            msg.header.stamp = convertUDPTimestamp2ROS(imu_data[0]) - navigator_ahrs_time_offset; //verified
             msg.header.frame_id = "navigator_ahrs"; // Set the frame_id for the IMU message
             // Set the orientation
             msg.orientation.x = imu_data[18];
@@ -450,11 +440,10 @@ private:
             msg.linear_acceleration.z = imu_data[9];
 
             // Log completion of message
-            ROS_INFO("Built IMU message for cv7_ahrs at time %f...",
-                     msg.header.stamp.toSec());
+            //ROS_INFO("Built IMU message for cv7_ahrs at time %f...",msg.header.stamp.toSec());
             // Publish the message
             publisher_imu_.publish(msg);
-            ROS_INFO("Sent IMU message for navigator_ahrs...");
+            //ROS_INFO("Sent IMU message for navigator_ahrs...");
         }
         else
         {
@@ -468,7 +457,6 @@ private:
         // Strip the leading and trailing characters from the UDP-streamed data
         std::string clean_contents = trimUDPData(contents);
         // Parse the contents string into IMU message fields.
-        // ??????
         sensor_msgs::Imu msg;
         std::istringstream ss(clean_contents);
         std::string item;
@@ -488,30 +476,22 @@ private:
         // Check if we have enough data
         if (imu_data.size() >= 18)
         {
-            // If this is the imu_time_offset is not set, set it to the first timestamp
-            if (imu_time_offset.isZero())
+            // Assumes the contents are formatted as follows (from vCV7AHRS.hpp):
+            // "[0]timestamp, [1]mag_x, [2]mag_y, [3]mag_z,
+            // [4]accel_x, [5]accel_y, [6]accel_z, [7]gyro_x, [8]gyro_y, [9]gyro_z,
+            // [10]roll, [11]pitch, [12]yaw, [13]heading, [14]quat_w, [15]quat_x, [16]quat_y, [17]quat_z"
+            // If this is the cv7_ahrs_time_offset is not set, set it to the first timestamp
+            if (cv7_ahrs_time_offset.isZero())
             {
-                ros::Time imu_msg_time = convertUDPTimestamp2ROS(imu_data[0]);
+                ros::Time initial_msg_time = convertUDPTimestamp2ROS(imu_data[0]);
                 ros::Time local_ros_time = ros::Time::now();
-                imu_time_offset = imu_msg_time - local_ros_time;
+                cv7_ahrs_time_offset = initial_msg_time - local_ros_time;
                 // Log the time offset
-                ROS_INFO("CV7 time offset set to: %f", imu_time_offset.toSec());
+                ROS_INFO("CV7 time offset set to: %f", cv7_ahrs_time_offset.toSec());
             }
-            // Accel: m/s^2 for gtsam
-            // Gyro: rad/s for gtsam
-            // String Format:
-            // std::ostringstream oss;
-            // oss << timestamp << ","
-            //     << mag_data[0] << "," << mag_data[1] << "," << mag_data[2] << ","
-            //     << accel_data[0] << "," << accel_data[1] << "," << accel_data[2] << ","
-            //     << gyro_data[0] << "," << gyro_data[1] << "," << gyro_data[2] << ","
-            //     << roll << "," << pitch << "," << yaw << "," << heading << ","
-            //     << quat[0] << "," << quat[1] << "," << quat[2] << "," << quat[3];
-            // return oss.str();
-            ROS_INFO("Received CV7 data: %s", clean_contents.c_str());
+            //ROS_INFO("Received CV7 data: %s", clean_contents.c_str());
             // Set the message header
-            ros::Time corrected_time = convertUDPTimestamp2ROS(imu_data[0]) - imu_time_offset;//verified
-            msg.header.stamp = corrected_time;
+            msg.header.stamp = convertUDPTimestamp2ROS(imu_data[0]) - cv7_ahrs_time_offset;//verified
             msg.header.frame_id = "cv7_ahrs"; // Set the frame_id for the IMU message
             // Set the orientation from rpy
             // Assuming imu_data[10] is roll, imu_data[11] is pitch, imu_data[12] is yaw
@@ -521,33 +501,22 @@ private:
             msg.orientation.y = q.y;
             msg.orientation.z = q.z;
             msg.orientation.w = q.w;
-            ROS_INFO("IMU orientation set to: [%2f, %2f, %2f, %2f]",
-                     msg.orientation.x, msg.orientation.y,
-                     msg.orientation.z, msg.orientation.w);
-            // msg.orientation.x = imu_data[14]; //imu_data[13] Heading? on 12June
-            // msg.orientation.y = imu_data[15]; //imu_data[14] qx on 12June
-            // msg.orientation.z = imu_data[16]; //imu_data[15] qy on 12June
-            // msg.orientation.w = imu_data[17]; //imu_data[16] qz on 12June
+            //ROS_INFO("IMU orientation set to: [%2f, %2f, %2f, %2f]",msg.orientation.x, msg.orientation.y,msg.orientation.z, msg.orientation.w);
             // Set the angular velocity
-            msg.angular_velocity.x = imu_data[7]; //imu_data[6] AccZ on 12June (looks right in data)
-            msg.angular_velocity.y = imu_data[8]; //imu_data[7] GyroX on 12June (ambiguous in data)
-            msg.angular_velocity.z = imu_data[9]; //imu_data[8] GyroY on 12June (ambiguous in data)
-            ROS_INFO("IMU angular velocity set to: [%2f, %2f, %2f]",
-                     msg.angular_velocity.x, msg.angular_velocity.y,
-                     msg.angular_velocity.z);
+            msg.angular_velocity.x = imu_data[7];
+            msg.angular_velocity.y = imu_data[8];
+            msg.angular_velocity.z = imu_data[9];
+            //ROS_INFO("IMU angular velocity set to: [%2f, %2f, %2f]",msg.angular_velocity.x, msg.angular_velocity.y,msg.angular_velocity.z);
             // Set the linear acceleration
-            msg.linear_acceleration.x = 9.8066*imu_data[4]; //imu_data[3] MagZ on 12June (looks right in data)
-            msg.linear_acceleration.y = 9.8066*imu_data[5]; //imu_data[4] AccX on 12June
-            msg.linear_acceleration.z = 9.8066*imu_data[6]; //imu_data[5] AccY on 12June
-            ROS_INFO("IMU linear acceleration set to: [%2f, %2f, %2f]",
-                     msg.linear_acceleration.x, msg.linear_acceleration.y,
-                     msg.linear_acceleration.z);
+            msg.linear_acceleration.x = imu_data[4];
+            msg.linear_acceleration.y = imu_data[5];
+            msg.linear_acceleration.z = imu_data[6];
+            //ROS_INFO("IMU linear acceleration set to: [%2f, %2f, %2f]",msg.linear_acceleration.x, msg.linear_acceleration.y,msg.linear_acceleration.z);
             // Log completion of message
-            ROS_INFO("Built IMU message for cv7_ahrs at time %f...",
-                     msg.header.stamp.toSec());
+            //ROS_INFO("Built IMU message for cv7_ahrs at time %f...",msg.header.stamp.toSec());
             // Publish the message
             publisher_imu_.publish(msg);
-            ROS_INFO("Sent IMU message for cv7_ahrs...");
+            //ROS_INFO("Sent IMU message for cv7_ahrs...");
         }
         else
         {
@@ -561,9 +530,12 @@ private:
         // Strip the leading and trailing characters from the UDP-streamed data
         std::string clean_contents = trimUDPData(contents);
         // Parse the contents string into TwistStamped message fields.
-        // Assuming contents are formatted as follows (from vDVL.hpp):
-        // "[0]timestamp, [1]deltaX, [2]deltaY, [3]deltaZ, [4]latestConfidence,
-        // [5]mode, [6]pitch, [7]roll, [8]yaw, [9]standoff, [10]valid"
+        // Assuming contents are formatted as follows (from vTracker650.hpp):
+        // "[0]timesinceboot, [1]duT,
+        // [2]AngelDeltaRoll, [3]AngelDeltaPitch, [4]AngelDeltaYaw,
+        // [5]DeltaX(m), [6]DeltaY(m), [7]DeltaZ(m),
+        // [8]latestConfidence, [9]pitch(deg), [10]roll(deg), [11]yaw(deg),
+        // [12]standoff(m), [13]valid
         geometry_msgs::TwistStamped msg;
         std::istringstream ss(clean_contents);
         std::string item;
@@ -580,42 +552,52 @@ private:
                 return;
             }
         }
-        dvl_data[1] = dvl_data[1] / 1000000; // Convert from microseconds to seconds
-        // Convert deltas to linear velocities (m/s)
-        double vx = dvl_data[5] / dvl_data[1];
-        double vy = dvl_data[6] / dvl_data[1];
-        double vz = dvl_data[7] / dvl_data[1];
-        // Convert the angles to rad (rad)
-        double roll = dvl_data[11] * (M_PI / 180);
-        double pitch = dvl_data[10] * (M_PI / 180);
-        double yaw = dvl_data[12] * (M_PI / 180);
-        // Convert the angular deltas to angular velocities (rad/s)
-        double vroll = (dvl_data[2] / dvl_data[1]) * (M_PI / 180);
-        double vpitch = (dvl_data[3] / dvl_data[1]) * (M_PI / 180);
-        double vyaw = (dvl_data[4] / dvl_data[1]) * (M_PI / 180);
-
-        // Convert the angular velocities to the body frame
-        double wx = vroll + vpitch * sin(roll) * tan(pitch) + vyaw * cos(roll) * tan(pitch);
-        double wy = vpitch * cos(roll) - vyaw * sin(roll);
-        double wz = vpitch * sin(roll) / cos(pitch) + vyaw * cos(roll) / cos(pitch);
-        // Construct message
-        if (dvl_data.size() >= 15)
-        { // Check if we have enough data
-            // Set the message header
-            msg.header.stamp = convertUDPTimestamp2ROS(dvl_data[0]);
+        if (dvl_data.size() >= 13)
+        {
+            if (dvl_time_offset.isZero())
+            {
+                ros::Time initial_msg_time = convertUDPTimestamp2ROS(dvl_data[0]);
+                ros::Time local_ros_time = ros::Time::now();
+                dvl_time_offset = initial_msg_time - local_ros_time;
+                // Log the time offset
+                ROS_INFO("DVL time offset set to: %f", dvl_time_offset.toSec());
+            }
+            // Proces the DVL data
+            double duT = dvl_data[1] / 1000000; // Convert from microseconds to seconds
+            // Convert deltas to linear velocities (m/s)
+            double vx = dvl_data[5] / duT;
+            double vy = dvl_data[6] / duT;
+            double vz = dvl_data[7] / duT;
+            // Convert the angles to rad (rad)
+            double roll = dvl_data[10] * (M_PI / 180);
+            double pitch = dvl_data[9] * (M_PI / 180);
+            double yaw = dvl_data[11] * (M_PI / 180);
+            // Convert the angular deltas to angular velocities (rad/s)
+            double vroll = (dvl_data[2] / duT) * (M_PI / 180);
+            double vpitch = (dvl_data[3] / duT) * (M_PI / 180);
+            double vyaw = (dvl_data[4] / duT) * (M_PI / 180);
+            //  Construct the message header
+            msg.header.stamp = convertUDPTimestamp2ROS(dvl_data[0]) - dvl_time_offset; //verified
+            msg.header.frame_id = "dvl"; // Set the frame_id for the TwistStamped message
             // Set the linear velocity
             msg.twist.linear.x = vx;
             msg.twist.linear.y = vy;
             msg.twist.linear.z = vz;
             // Set the angular velocity
-            msg.twist.angular.x = wx;
-            msg.twist.angular.y = wy;
-            msg.twist.angular.z = wz;
+            msg.twist.angular.x = vroll;
+            msg.twist.angular.y = vpitch;
+            msg.twist.angular.z = vyaw;
+            // Log completion of message
+            //ROS_INFO("Built TwistStamped message for DVL PDx at time %f...", msg.header.stamp.toSec());
+            // Publish the message
+            publisher_dvpdx_.publish(msg);
+            //ROS_INFO("Sent TwistStamped message for DVL PDx...");
         }
-        // Log completion of message
-        ROS_INFO("Built TwistStamped message...");
-        publisher_dvpdx_.publish(msg);
-        ROS_INFO("Sent TwistStamped message...");
+        else
+        {
+            ROS_WARN("DVL PDx data does not have the required 13 fields. Data size: %zu", dvl_data.size());
+            return;
+        }
     }
 };
 
@@ -720,7 +702,6 @@ int main(int argc, char **argv)
 {
     ros::init(argc, argv, "udp2ros");
     ros::NodeHandle nh;
-    //ros::Time m_start_time = ros::Time::now();
 
     // Create instances for different ports and message types
     int moos_sleep_time_ms = 75;
@@ -730,11 +711,11 @@ int main(int argc, char **argv)
     // Create UDPToROSPublisher instances for each message type
     UDPToROSPublisher pub_moosdb(nh, "192.168.10.255", 9100, moos_sleep_time_ms, "moosdb", ""); // Note: this xmits several ros topics
     UDPToROSPublisher pub_nav_ahrs(nh, "192.168.10.255", 9101, ahrs_sleep_time_ms, "navigator_ahrs", "navigator_ahrs");
-    //UDPToROSPublisher pub_dvl_pdx(nh, "192.168.10.255", 9102, dvl_sleep_time_ms, "dvl_pdx", "dvl_pdx");
+    UDPToROSPublisher pub_dvl_pdx(nh, "192.168.10.255", 9102, dvl_sleep_time_ms, "dvl_pdx", "dvl_pdx");
     UDPToROSPublisher pub_nav_cv7(nh, "192.168.10.255", 9104, cv7_sleep_time_ms, "cv7_ahrs", "cv7_ahrs");
     // Create a ROSToUDP publisher for the nav_est topic
     //ROSToUDPPublisher pub_nav_est(nh, "nav_est", "192.168.10.255", 9105);
-    ROSToUDPPublisher pub_led(nh, "led_command", "192.168.10.255", 9105);
+    //ROSToUDPPublisher pub_led(nh, "led_command", "192.168.10.255", 9105);
 
     std::thread t1([&]()
         { pub_moosdb.run(); });
@@ -743,9 +724,9 @@ int main(int argc, char **argv)
     std::thread t3([&]()
         { pub_nav_cv7.run(); });
     std::thread t4([&]()
-        { pub_led.run(); });
-    // std::thread t3([&]()
-    //     { pub_dvl_pdx.run(); });
+        { pub_dvl_pdx.run(); });
+    // std::thread t4([&]()
+    //     { pub_led.run(); });
     // Add more threads for other publishers here
 
     t1.join();
