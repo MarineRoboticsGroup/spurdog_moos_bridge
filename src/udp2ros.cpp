@@ -216,6 +216,7 @@ private:
         std::map<std::string, std::string> moosdb_map;
         std::map<std::string, double> nav_data_map;
         std::map<std::string, double> gps_data_map;
+        std::map<std::string, double> sos_map;
         std::stringstream ss(contents);
         std::string item;
         // Define the MOOSDB keys we're interested in
