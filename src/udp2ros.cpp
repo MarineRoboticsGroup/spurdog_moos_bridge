@@ -12,6 +12,7 @@
 #include <chrono>
 #include <ros/ros.h>
 #include <std_msgs/String.h>
+#include <std_msgs/Bool.h>
 #include <sensor_msgs/Imu.h>
 #include <geometry_msgs/PoseStamped.h>
 #include <geometry_msgs/PoseWithCovarianceStamped.h>
@@ -35,7 +36,7 @@ public:
         if (message_type_ == "moosdb")
         {
             publisher_nav_state_ = nh.advertise<geometry_msgs::PoseStamped>("nav_state", 10);
-            publisher_in_water_flag_ = nh.advertise<std_msgs::String>("in_water", 10);
+            publisher_in_water_flag_ = nh.advertise<std_msgs::Bool>("in_water", 10);
             publisher_gps_ = nh.advertise<geometry_msgs::PoseWithCovarianceStamped>("gps", 10);
         }
         else if (message_type_ == "string")
@@ -257,7 +258,7 @@ private:
                 // update the buffer timestamp
                 nav_data_map["timestamp"] = msg_time_sec;
                 // Check if the buffer is full
-                if (nav_data_map.size() == 7) // 6 keys + timestamp
+                if (nav_data_map.size() == 7) // 6 keys(X,Y,Z,R,P,Y) + timestamp
                 {
                     // Log that we're sending the message to ROS
                     ROS_INFO("Nav message full, publishing...");
@@ -297,18 +298,20 @@ private:
     // Function to publish in-water flag messages
     void publishInWaterFlag(const std::string &key, const std::string &value)
     {
-        std_msgs::String msg;
+        std_msgs::Bool msg;
         // IN_WATER has bistable values ("true" or "false"). String shoudl be "True" or "False"
         if (key == "IN_WATER")
         {
-            // Convert the value to a more readable format
-            if (value == "true")
+            // Convert the string true/false to bool
+            if (value == "True" || value == "true")
             {
-                msg.data = "True";
+                msg.data = true;
+                ROS_INFO("In Water: True");
             }
-            else if (value == "false")
+            else if (value == "False" || value == "false")
             {
-                msg.data = "False";
+                msg.data = false;
+                ROS_INFO("In Water: False");
             }
             else
             {
@@ -336,6 +339,7 @@ private:
         msg.header.stamp = ros::Time(nav_data.at("timestamp"));
         msg.header.frame_id = "navigator_ahrs"; // Set the frame_id for the PoseStamped message
         // Set the position data
+        msg.pose.position.x = nav_data.at("NAV_X");
         msg.pose.position.y = nav_data.at("NAV_Y");
         msg.pose.position.z = nav_data.at("NAV_DEPTH");
         // Convert roll, pitch, yaw to quaternion
@@ -715,10 +719,10 @@ int main(int argc, char **argv)
     ros::NodeHandle nh;
 
     // Create instances for different ports and message types
-    int moos_sleep_time_ms = 75;
+    int moos_sleep_time_ms = 5; //75
     int ahrs_sleep_time_ms = 5;
     int cv7_sleep_time_ms = 5;
-    int dvl_sleep_time_ms = 50;
+    int dvl_sleep_time_ms = 5; //50
     // Create UDPToROSPublisher instances for each message type
     UDPToROSPublisher pub_moosdb(nh, "192.168.10.255", 9100, moos_sleep_time_ms, "moosdb", ""); // Note: this xmits several ros topics
     UDPToROSPublisher pub_nav_ahrs(nh, "192.168.10.255", 9101, ahrs_sleep_time_ms, "navigator_ahrs", "navigator_ahrs");
