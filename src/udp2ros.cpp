@@ -416,8 +416,10 @@ private:
         msg.header.stamp = ros::Time(sos_data.at("timestamp"));
         msg.header.frame_id = "bar30"; // Set the frame_id for the Bar30SoundSpeed message
         // Set the sound speed data
-        msg.temperature = sos_data.at("BAR30_TEMP_C");
+        msg.water_temp = sos_data.at("BAR30_TEMP_C");
+        msg.temp_sigma = 4.0; // Assuming a constant sigma from documentation
         msg.pressure = sos_data.at("BAR30_PRES_KPA");
+        msg.pressure_sigma = 20.0; // Assuming a constant sigma from documentation
         msg.sound_speed = sos_data.at("BAR_SOS");
         // Log completion of message
         ROS_INFO("Built Bar30SoundSpeed message for Sound Speed...");
