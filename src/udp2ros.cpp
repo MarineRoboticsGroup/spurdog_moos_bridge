@@ -17,6 +17,7 @@
 #include <geometry_msgs/PoseStamped.h>
 #include <geometry_msgs/PoseWithCovarianceStamped.h>
 #include <geometry_msgs/TwistStamped.h>
+#include <spurdog_acomms/Bar30SoundSpeed.h>
 #include "networkclient.hpp"
 #include "networkbroker.hpp"
 
@@ -38,6 +39,7 @@ public:
             publisher_nav_state_ = nh.advertise<geometry_msgs::PoseStamped>("nav_state", 10);
             publisher_in_water_flag_ = nh.advertise<std_msgs::Bool>("in_water", 10);
             publisher_gps_ = nh.advertise<geometry_msgs::PoseWithCovarianceStamped>("gps", 10);
+            publisher_sound_speed_ = nh.advertise<spurdog_acomms::Bar30SoundSpeed>("sound_speed", 10);
         }
         else if (message_type_ == "string")
         {
@@ -124,6 +126,7 @@ private:
     ros::Publisher publisher_nav_state_;
     ros::Publisher publisher_in_water_flag_;
     ros::Publisher publisher_gps_;
+    ros::Publisher publisher_sound_speed_;
     // Publishers for other ports
     ros::Publisher publisher_string_;
     ros::Publisher publisher_imu_;
@@ -219,6 +222,7 @@ private:
         const std::unordered_set<std::string> inWaterKeys = {"IN_WATER"};
         const std::unordered_set<std::string> navStateKeys = {"NAV_X", "NAV_Y", "NAV_DEPTH", "NAV_ROLL", "NAV_PITCH", "NAV_YAW"};
         const std::unordered_set<std::string> gpsKeys = {"NAV_X_GPS", "NAV_Y_GPS", "HDOP"};
+        const std::unordered_set<std::string> soundSpeedKeys = {"BAR30_TEMP_C", "BAR30_PRES_KPA", "BAR_SOS"};
 
         while (std::getline(ss, item, ','))
         {
@@ -285,6 +289,25 @@ private:
                     publishGPS(gps_data_map);
                     // Clear the map
                     gps_data_map.clear();
+                }
+            }
+            else if (soundSpeedKeys.find(key) != soundSpeedKeys.end())
+            {
+                // Convert the string value to double
+                double data = std::stod(value);
+                // Add that key-value pair to the sound speed map
+                sos_map[key] = data;
+                // update the buffer timestamp
+                sos_map["timestamp"] = msg_time_sec;
+                // Check if the buffer is full
+                if (sos_map.size() == 4) // 3 keys (Temp, KPA, BAR_SOS) + timestamp
+                {
+                    // Log that we're sending the message to ROS
+                    ROS_INFO("Sound Speed message full, publishing...");
+                    // Publish the sound speed data
+                    publishSoundSpeed(sos_map);
+                    // Clear the map
+                    sos_map.clear();
                 }
             }
             else
@@ -386,7 +409,22 @@ private:
         publisher_gps_.publish(msg);
         ROS_INFO("Sent PoseWithCovarianceStamped message for GPS...");
     }
-
+    void publishSoundSpeed(const std::map<std::string, double> &sos_data)
+    {
+        spurdog_acomms::Bar30SoundSpeed msg;
+        // Set the message header
+        msg.header.stamp = ros::Time(sos_data.at("timestamp"));
+        msg.header.frame_id = "bar30"; // Set the frame_id for the Bar30SoundSpeed message
+        // Set the sound speed data
+        msg.temperature = sos_data.at("BAR30_TEMP_C");
+        msg.pressure = sos_data.at("BAR30_PRES_KPA");
+        msg.sound_speed = sos_data.at("BAR_SOS");
+        // Log completion of message
+        ROS_INFO("Built Bar30SoundSpeed message for Sound Speed...");
+        // Publish the message
+        publisher_sound_speed_.publish(msg);
+        ROS_INFO("Sent Bar30SoundSpeed message for Sound Speed...");
+    }
     // Function to publish string messages (this is a utility function for debugging)
     void publishString(const std::string &contents)
     {
