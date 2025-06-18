@@ -316,13 +316,13 @@ private:
             else
             {
                 ROS_WARN("Unexpected value for IN_WATER: %s", value.c_str());
-                msg.data = "Unknown";
+                msg.data = false; // Default to false if the value is unexpected
             }
         }
         else
         {
             // For other In Water keys, just use the value as is
-            msg.data = value;
+            msg.data = false;
         }
         // Log completion of message
         ROS_INFO("Built InWater message...");
