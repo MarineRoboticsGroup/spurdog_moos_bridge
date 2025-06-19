@@ -599,7 +599,7 @@ private:
         std::string item;
         std::vector<double> dvl_data;
         // Split the string by commas and convert to double
-        ROS_INFO("Received DVL PDx data: %s", clean_contents.c_str());
+        // ROS_INFO("Received DVL PDx data: %s", clean_contents.c_str());
 
         while (std::getline(ss, item, ','))
         {
@@ -673,7 +673,7 @@ private:
         }
         else
         {
-            ROS_WARN("DVL PDx data does not have the required 13 fields. Data size: %zu", dvl_data.size());
+            ROS_WARN("DVL PDx data does not have the required 14 fields. Data size: %zu", dvl_data.size());
             return;
         }
     }
