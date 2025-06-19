@@ -594,29 +594,35 @@ private:
         // Strip the leading and trailing characters from the UDP-streamed data
         std::string clean_contents = trimUDPData(contents);
         // Parse the contents string into TwistStamped message fields.
-        // Assuming contents are formatted as follows (from vTracker650.hpp):
-        // "[0]timesinceboot, [1]duT,
-        // [2]AngelDeltaRoll, [3]AngelDeltaPitch, [4]AngelDeltaYaw,
-        // [5]DeltaX(m), [6]DeltaY(m), [7]DeltaZ(m),
-        // [8]latestConfidence, [9]pitch(deg), [10]roll(deg), [11]yaw(deg),
-        // [12]standoff(m), [13]valid
         geometry_msgs::TwistStamped msg;
         std::istringstream ss(clean_contents);
         std::string item;
         std::vector<double> dvl_data;
+        // Split the string by commas and convert to double
+        ROS_INFO("Received DVL PDx data: %s", clean_contents.c_str());
+
         while (std::getline(ss, item, ','))
         {
-            try
+            // If the item contains a $, skip it
+            if (item.find('$') != std::string::npos || item.find('*') != std::string::npos || item.empty())
             {
-                dvl_data.push_back(std::stod(item)); // Convert strings to double
-            }
-            catch (const std::invalid_argument &e)
-            {
-                ROS_ERROR("Invalid DVL data: %s", e.what());
-                return;
+                //ROS_WARN("Skipping item in DVL PDx data: %s", item.c_str());
+                continue;
+            } else {
+                // Try to convert the item to double
+                try
+                {
+                    //ROS_INFO("Received DVL PDx data item: %s", item.c_str());
+                    dvl_data.push_back(std::stod(item)); // Convert strings to double
+                }
+                catch (const std::invalid_argument &e)
+                {
+                    ROS_ERROR("Invalid DVL data: %s", e.what());
+                    return;
+                }
             }
         }
-        if (dvl_data.size() >= 13)
+        if (dvl_data.size() >= 14)
         {
             // if (dvl_time_offset.isZero())
             // {
@@ -626,20 +632,27 @@ private:
             //     // Log the time offset
             //     ROS_INFO("DVL time offset set to: %f", dvl_time_offset.toSec());
             // }
+            // Assuming contents are formatted as follows (from vTracker650.hpp):
+            // "[0]timesinceboot, [1]duT (in usec),
+            // [2]AngelDeltaRoll(rad), [3]AngelDeltaPitch(rad), [4]AngelDeltaYaw(rad),
+            // [5]DeltaX(m), [6]DeltaY(m), [7]DeltaZ(m),
+            // [8]latestConfidence(0-100), [9] systemMode,
+            // [10]pitch(deg), [11]roll(deg),
+            // [12]standoff(m), [13]valid
             // Proces the DVL data
-            double duT = dvl_data[1] / 1000000; // Convert from microseconds to seconds
+            double duTsec = dvl_data[1] / 1000000; // Convert from microseconds to seconds
             // Convert deltas to linear velocities (m/s)
-            double vx = dvl_data[5] / duT;
-            double vy = dvl_data[6] / duT;
-            double vz = dvl_data[7] / duT;
-            // Convert the angles to rad (rad)
+            double vx = dvl_data[5] / duTsec;
+            double vy = dvl_data[6] / duTsec;
+            double vz = dvl_data[7] / duTsec;
+            // Convert the angles to rad (degrees to radians)
             double roll = dvl_data[10] * (M_PI / 180);
             double pitch = dvl_data[9] * (M_PI / 180);
-            double yaw = dvl_data[11] * (M_PI / 180);
-            // Convert the angular deltas to angular velocities (rad/s)
-            double vroll = (dvl_data[2] / duT) * (M_PI / 180);
-            double vpitch = (dvl_data[3] / duT) * (M_PI / 180);
-            double vyaw = (dvl_data[4] / duT) * (M_PI / 180);
+            double yaw = 0.0; // Assuming yaw is not provided in the DVL PDx data
+            // Angular velocities are not reported in the DVL PDx data, so we set them to 0
+            double vroll = 0.0;
+            double vpitch = 0.0;
+            double vyaw = 0.0;
             //  Construct the message header
             msg.header.stamp = convertUDPTimestamp2ROS("DVL",dvl_data[0]);
             //msg.header.stamp = convertUDPTimestamp2ROS(dvl_data[0]) - dvl_time_offset; //verified
