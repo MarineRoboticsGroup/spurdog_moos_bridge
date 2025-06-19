@@ -498,9 +498,9 @@ private:
             msg.angular_velocity.y = imu_data[11];
             msg.angular_velocity.z = imu_data[12];
             // Set the linear acceleration
-            msg.linear_acceleration.x = imu_data[7];
-            msg.linear_acceleration.y = imu_data[8];
-            msg.linear_acceleration.z = imu_data[9];
+            msg.linear_acceleration.x = -imu_data[7];
+            msg.linear_acceleration.y = -imu_data[8];
+            msg.linear_acceleration.z = -imu_data[9];
 
             // Log completion of message
             //ROS_INFO("Built IMU message for cv7_ahrs at time %f...",msg.header.stamp.toSec());
@@ -572,9 +572,9 @@ private:
             msg.angular_velocity.z = imu_data[9];
             //ROS_INFO("IMU angular velocity set to: [%2f, %2f, %2f]",msg.angular_velocity.x, msg.angular_velocity.y,msg.angular_velocity.z);
             // Set the linear acceleration
-            msg.linear_acceleration.x = imu_data[4];
-            msg.linear_acceleration.y = imu_data[5];
-            msg.linear_acceleration.z = imu_data[6];
+            msg.linear_acceleration.x = -imu_data[4];
+            msg.linear_acceleration.y = -imu_data[5];
+            msg.linear_acceleration.z = -imu_data[6];
             //ROS_INFO("IMU linear acceleration set to: [%2f, %2f, %2f]",msg.linear_acceleration.x, msg.linear_acceleration.y,msg.linear_acceleration.z);
             // Log completion of message
             //ROS_INFO("Built IMU message for cv7_ahrs at time %f...",msg.header.stamp.toSec());
