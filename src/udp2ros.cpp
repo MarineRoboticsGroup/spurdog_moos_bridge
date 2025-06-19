@@ -29,9 +29,6 @@ public:
         : socket_client(ip, port), message_type_(messageType), m_thread_sleep_time(ms_sleep_time)
     {
         m_start_time = ros::Time::now(); // Initialize start time
-        // Log the node type and start time
-        ROS_INFO("UDPToROSPublisher initialized over IP: %s, Port: %d, Message Type: %s, Topic: %s with Time Offset: %u.%09u",
-            ip.c_str(), port, message_type_.c_str(), topic.c_str(), m_start_time.sec, m_start_time.nsec);
 
         // Initialize publishers based on message type
         if (message_type_ == "moosdb")
@@ -53,7 +50,6 @@ public:
         {
             publisher_dvpdx_ = nh.advertise<geometry_msgs::TwistStamped>(topic, 10);
         }
-
         // Open the UDP socket
         std::string err = socket_client.open();
         if (!err.empty())
@@ -65,6 +61,10 @@ public:
         {
             ROS_INFO("UDP socket opened successfully on %s:%d", ip.c_str(), port);
         }
+
+        // Log the node type and start time
+        ROS_INFO("UDPToROSPublisher initialized over IP: %s, Port: %d, Message Type: %s, Topic: %s, Start Time: %u.%09u",
+            ip.c_str(), port, message_type_.c_str(), topic.c_str(), m_start_time.sec, m_start_time.nsec);
     }
 
     void run()
@@ -142,11 +142,17 @@ private:
     ros::Duration navigator_ahrs_time_offset; // For Navigator AHRS time offset (Navigator AHRS - local ROS time)
     ros::Duration dvl_time_offset; // For DVL PDx time offset (DVL PDx - local ROS time)
     // Function to convert udp timestamp to ros::Time format
-    ros::Time convertUDPTimestamp2ROS(double udp_timestamp)
+    ros::Time convertUDPTimestamp2ROS(std::string key, double udp_timestamp)
     {
-        // Convert the timestamp to a ros::Time object
-        double start_time_correction = udp_timestamp - m_start_time.toSec();
-        return ros::Time::now() + ros::Duration(start_time_correction);
+        ros::Time current_time = ros::Time::now();
+        // Convert the udp timestamp to ros::Time
+        // Assuming udp_timestamp is in seconds since epoch
+        // /ros::Time udp_time = ros::Time(udp_timestamp);
+        // Get the delta between the udp time and the current ros time
+        //double udp2ros_lag = ros::Time::now().toSec() - udp_time.toSec();
+        // ROS_INFO("Converting timestamp for key '%s': UDP time: %f, ROS time: %f, R-U Lag: %f",
+        //          key.c_str(), udp_time.toSec(), current_time.toSec(), udp2ros_lag);
+        return current_time;
     }
     // Function to convert roll, pitch, yaw to quaternion
     struct Quaternion
@@ -235,22 +241,22 @@ private:
             std::getline(ss_item, key, '=');
             std::getline(ss_item, value);
             // Log the parsing
-            ROS_INFO("Parsed MOOSDB Message: %s is %s at %s", key.c_str(), value.c_str(), timestamp.c_str());
-            if (moosdb_time_offset.isZero())
-            {
-                ros::Time initial_msg_time = convertUDPTimestamp2ROS(std::stod(timestamp));
-                ros::Time local_ros_time = ros::Time::now();
-                moosdb_time_offset = initial_msg_time - local_ros_time;
-                // Log the time offset
-                ROS_INFO("MOOSDB time offset set to: %f", moosdb_time_offset.toSec());
-            }
+            //ROS_INFO("Parsed MOOSDB Message: %s is %s at %s", key.c_str(), value.c_str(), timestamp.c_str());
+            // if (moosdb_time_offset.isZero())
+            // {
+            //     ros::Time initial_msg_time = convertUDPTimestamp2ROS(std::stod(timestamp));
+            //     ros::Time local_ros_time = ros::Time::now();
+            //     moosdb_time_offset = initial_msg_time - local_ros_time;
+            //     // Log the time offset
+            //     ROS_INFO("MOOSDB time offset set to: %f", moosdb_time_offset.toSec());
+            // }
             // Convet the string timestamp to ros::Time
-            double msg_time_sec = (convertUDPTimestamp2ROS(std::stod(timestamp)) - moosdb_time_offset).toSec();
+            double msg_time_sec = (convertUDPTimestamp2ROS("MOOSB",std::stod(timestamp))).toSec();
             // If its In Water key, publish it right away
             if (inWaterKeys.find(key) != inWaterKeys.end())
             {
                 // Log the In Water value
-                ROS_INFO("In Water - %s: %s", key.c_str(), value.c_str());
+                //ROS_INFO("In Water - %s: %s", key.c_str(), value.c_str());
                 // Publish the In Water
                 publishInWaterFlag(key, value);
             }
@@ -266,7 +272,7 @@ private:
                 if (nav_data_map.size() == 7) // 6 keys(X,Y,Z,R,P,Y) + timestamp
                 {
                     // Log that we're sending the message to ROS
-                    ROS_INFO("Nav message full, publishing...");
+                    //ROS_INFO("Nav message full, publishing...");
                     // Publish the navigation state
                     publishNavState(nav_data_map);
                     // Clear the map
@@ -285,7 +291,7 @@ private:
                 if (gps_data_map.size() == 4) // 3 keys + timestamp
                 {
                     // Log that we're sending the message to ROS
-                    ROS_INFO("GPS message full, publishing...");
+                    //ROS_INFO("GPS message full, publishing...");
                     // Publish the GPS data
                     publishGPS(gps_data_map);
                     // Clear the map
@@ -304,7 +310,7 @@ private:
                 if (sos_map.size() == 4) // 3 keys (Temp, KPA, BAR_SOS) + timestamp
                 {
                     // Log that we're sending the message to ROS
-                    ROS_INFO("Sound Speed message full, publishing...");
+                    //ROS_INFO("Sound Speed message full, publishing...");
                     // Publish the sound speed data
                     publishSoundSpeed(sos_map);
                     // Clear the map
@@ -330,12 +336,12 @@ private:
             if (value == "True" || value == "true")
             {
                 msg.data = true;
-                ROS_INFO("In Water: True");
+                //ROS_INFO("In Water: True");
             }
             else if (value == "False" || value == "false")
             {
                 msg.data = false;
-                ROS_INFO("In Water: False");
+                //ROS_INFO("In Water: False");
             }
             else
             {
@@ -349,10 +355,10 @@ private:
             msg.data = false;
         }
         // Log completion of message
-        ROS_INFO("Built InWater message...");
+        //ROS_INFO("Built InWater message...");
         // Publish the message
         publisher_in_water_flag_.publish(msg);
-        ROS_INFO("Sent InWater message...");
+        //ROS_INFO("Sent InWater message...");
     }
 
     // Function to publish navigation state messages
@@ -373,10 +379,10 @@ private:
         msg.pose.orientation.z = q.z;
         msg.pose.orientation.w = q.w;
         // Log completion of message
-        ROS_INFO("Built PoseStamped message for NavState...");
+        //ROS_INFO("Built PoseStamped message for NavState...");
         // Publish the message
         publisher_nav_state_.publish(msg);
-        ROS_INFO("Sent PoseStamped message for NavState...");
+        //ROS_INFO("Sent PoseStamped message for NavState...");
     }
 
     // Function to publish GPS data
@@ -405,10 +411,10 @@ private:
         msg.pose.covariance[14] = covariance[8]; // variance in z
 
         // Log completion of message
-        ROS_INFO("Built PoseWithCovarianceStamped message for GPS...");
+        //ROS_INFO("Built PoseWithCovarianceStamped message for GPS...");
         // Publish the message
         publisher_gps_.publish(msg);
-        ROS_INFO("Sent PoseWithCovarianceStamped message for GPS...");
+        //ROS_INFO("Sent PoseWithCovarianceStamped message for GPS...");
     }
     void publishSoundSpeed(const std::map<std::string, double> &sos_data)
     {
@@ -423,10 +429,10 @@ private:
         msg.pressure_sigma = 20.0; // Assuming a constant sigma from documentation
         msg.sound_speed = sos_data.at("BAR_SOS");
         // Log completion of message
-        ROS_INFO("Built Bar30SoundSpeed message for Sound Speed...");
+        //ROS_INFO("Built Bar30SoundSpeed message for Sound Speed...");
         // Publish the message
         publisher_sound_speed_.publish(msg);
-        ROS_INFO("Sent Bar30SoundSpeed message for Sound Speed...");
+        //ROS_INFO("Sent Bar30SoundSpeed message for Sound Speed...");
     }
     // Function to publish string messages (this is a utility function for debugging)
     void publishString(const std::string &contents)
@@ -434,10 +440,10 @@ private:
         std_msgs::String msg;
         msg.data = contents;
         // Log completion of message
-        ROS_INFO("Built String message...");
+        //ROS_INFO("Built String message...");
         // Publish the message
         publisher_string_.publish(msg);
-        ROS_INFO("Sent String message...");
+        //ROS_INFO("Sent String message...");
     }
 
     // Function to publish IMU messages (for navigator_ahrs)
@@ -470,16 +476,17 @@ private:
             // [6]mag_z, [7]accel_x, [8]accel_y, [9]accel_z, [10]gyro_x, [11]gyro_y, [12]gyro_z,
             // [13]roll, [14]pitch, [15]yaw, [16]heading, [17]quat_w, [18]quat_x, [19]quat_y, [20]quat_z"
             // If this is the navigator_ahrs_time_offset is not set, set it to the first timestamp
-            if (navigator_ahrs_time_offset.isZero())
-            {
-                ros::Time initial_msg_time = convertUDPTimestamp2ROS(imu_data[0]);
-                ros::Time local_ros_time = ros::Time::now();
-                navigator_ahrs_time_offset = initial_msg_time - local_ros_time;
-                // Log the time offset
-                ROS_INFO("Navigator time offset set to: %f", navigator_ahrs_time_offset.toSec());
-            }
+            // if (navigator_ahrs_time_offset.isZero())
+            // {
+            //     ros::Time initial_msg_time = convertUDPTimestamp2ROS(imu_data[0]);
+            //     ros::Time local_ros_time = ros::Time::now();
+            //     navigator_ahrs_time_offset = initial_msg_time - local_ros_time;
+            //     // Log the time offset
+            //     ROS_INFO("Navigator time offset set to: %f", navigator_ahrs_time_offset.toSec());
+            // }
             // Set the message header
-            msg.header.stamp = convertUDPTimestamp2ROS(imu_data[0]) - navigator_ahrs_time_offset; //verified
+            //msg.header.stamp = convertUDPTimestamp2ROS(imu_data[0]) - navigator_ahrs_time_offset; //verified
+            msg.header.stamp = convertUDPTimestamp2ROS("Navigator", imu_data[0]); //verified
             msg.header.frame_id = "navigator_ahrs"; // Set the frame_id for the IMU message
             // Set the orientation
             msg.orientation.x = imu_data[18];
@@ -537,17 +544,18 @@ private:
             // [4]accel_x, [5]accel_y, [6]accel_z, [7]gyro_x, [8]gyro_y, [9]gyro_z,
             // [10]roll, [11]pitch, [12]yaw, [13]heading, [14]quat_w, [15]quat_x, [16]quat_y, [17]quat_z"
             // If this is the cv7_ahrs_time_offset is not set, set it to the first timestamp
-            if (cv7_ahrs_time_offset.isZero())
-            {
-                ros::Time initial_msg_time = convertUDPTimestamp2ROS(imu_data[0]);
-                ros::Time local_ros_time = ros::Time::now();
-                cv7_ahrs_time_offset = initial_msg_time - local_ros_time;
-                // Log the time offset
-                ROS_INFO("CV7 time offset set to: %f", cv7_ahrs_time_offset.toSec());
-            }
+            // if (cv7_ahrs_time_offset.isZero())
+            // {
+            //     ros::Time initial_msg_time = convertUDPTimestamp2ROS(imu_data[0]);
+            //     ros::Time local_ros_time = ros::Time::now();
+            //     cv7_ahrs_time_offset = initial_msg_time - local_ros_time;
+            //     // Log the time offset
+            //     ROS_INFO("CV7 time offset set to: %f", cv7_ahrs_time_offset.toSec());
+            // }
             //ROS_INFO("Received CV7 data: %s", clean_contents.c_str());
             // Set the message header
-            msg.header.stamp = convertUDPTimestamp2ROS(imu_data[0]) - cv7_ahrs_time_offset;//verified
+            //msg.header.stamp = convertUDPTimestamp2ROS(imu_data[0]) - cv7_ahrs_time_offset;//verified
+            msg.header.stamp = convertUDPTimestamp2ROS("CV7", imu_data[0]); //verified
             msg.header.frame_id = "cv7_ahrs"; // Set the frame_id for the IMU message
             // Set the orientation from rpy
             // Assuming imu_data[10] is roll, imu_data[11] is pitch, imu_data[12] is yaw
@@ -610,14 +618,14 @@ private:
         }
         if (dvl_data.size() >= 13)
         {
-            if (dvl_time_offset.isZero())
-            {
-                ros::Time initial_msg_time = convertUDPTimestamp2ROS(dvl_data[0]);
-                ros::Time local_ros_time = ros::Time::now();
-                dvl_time_offset = initial_msg_time - local_ros_time;
-                // Log the time offset
-                ROS_INFO("DVL time offset set to: %f", dvl_time_offset.toSec());
-            }
+            // if (dvl_time_offset.isZero())
+            // {
+            //     ros::Time initial_msg_time = convertUDPTimestamp2ROS(dvl_data[0]);
+            //     ros::Time local_ros_time = ros::Time::now();
+            //     dvl_time_offset = initial_msg_time - local_ros_time;
+            //     // Log the time offset
+            //     ROS_INFO("DVL time offset set to: %f", dvl_time_offset.toSec());
+            // }
             // Proces the DVL data
             double duT = dvl_data[1] / 1000000; // Convert from microseconds to seconds
             // Convert deltas to linear velocities (m/s)
@@ -633,7 +641,8 @@ private:
             double vpitch = (dvl_data[3] / duT) * (M_PI / 180);
             double vyaw = (dvl_data[4] / duT) * (M_PI / 180);
             //  Construct the message header
-            msg.header.stamp = convertUDPTimestamp2ROS(dvl_data[0]) - dvl_time_offset; //verified
+            msg.header.stamp = convertUDPTimestamp2ROS("DVL",dvl_data[0]);
+            //msg.header.stamp = convertUDPTimestamp2ROS(dvl_data[0]) - dvl_time_offset; //verified
             msg.header.frame_id = "dvl"; // Set the frame_id for the TwistStamped message
             // Set the linear velocity
             msg.twist.linear.x = vx;
