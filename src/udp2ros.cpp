@@ -47,7 +47,7 @@ public:
             publisher_imu_ = nh.advertise<sensor_msgs::Imu>(topic, 10);
         }
         else if (message_type_ == "dvl_pdx")
-        {
+        {clear()
             publisher_dvpdx_ = nh.advertise<geometry_msgs::TwistStamped>(topic, 10);
         }
         // Open the UDP socket
