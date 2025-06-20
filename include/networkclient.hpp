@@ -7,6 +7,8 @@
 #include <unistd.h>
 #include <cerrno>
 #include <iostream>  // For printing error messages
+#include <sys/time.h>  // For timeout support
+#include <fcntl.h>     // For fcntl() to set non-blocking mode
 
 class SocketClient {
 private:
@@ -16,6 +18,67 @@ private:
     std::string m_ip;
     int m_port;
 
+    // Private method to clear the internal software buffer
+    void clearInternalBuffer() {
+        buffer.clear();
+    }
+
+    // Private method to clear the socket's kernel buffer
+    void clearSocketBuffer() {
+        if (sockfd == -1) {
+            return;
+        }
+
+        char tempBuffer[1024];
+        // Set socket to non-blocking temporarily to drain buffer
+        int flags = fcntl(sockfd, F_GETFL, 0);
+        fcntl(sockfd, F_SETFL, flags | O_NONBLOCK);
+
+        // Drain the socket buffer
+        while (recvfrom(sockfd, tempBuffer, sizeof(tempBuffer), 0, nullptr, nullptr) > 0) {
+            // Keep reading until no more data
+        }
+
+        // Restore original flags
+        fcntl(sockfd, F_SETFL, flags);
+    }
+
+    // Method to read from the socket, filling the contents string and returning the number of bytes read
+    // Optional timeout_ms parameter (default 0 means no timeout)
+    int readSocket(std::string &contents, int timeout_ms = 0) {
+        if (sockfd == -1) {
+            std::cerr << "Socket is not open." << std::endl;
+            return -1;
+        }
+
+        // Set timeout if requested
+        if (timeout_ms > 0) {
+            struct timeval tv;
+            tv.tv_sec = timeout_ms / 1000;
+            tv.tv_usec = (timeout_ms % 1000) * 1000;
+            setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        }
+
+        char tempBuffer[1024];
+        memset(tempBuffer, 0, sizeof(tempBuffer));
+
+        int n = recvfrom(sockfd, tempBuffer, sizeof(tempBuffer) - 1, 0, nullptr, nullptr);
+
+        // Reset timeout to blocking if it was set
+        if (timeout_ms > 0) {
+            struct timeval tv;
+            tv.tv_sec = 0;
+            tv.tv_usec = 0;
+            setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        }
+
+        if (n > 0) {
+            buffer.append(tempBuffer, n);  // Append received data to internal buffer
+        }
+        contents = buffer;  // Return the current buffer content
+        return n;
+    }
+
 public:
     SocketClient(const std::string &ip, int port) 
         : sockfd(-1), m_ip(ip), m_port(port), buffer("") {
@@ -23,9 +86,7 @@ public:
     }
 
     ~SocketClient() {
-        if (sockfd != -1) {
-            close(sockfd);
-        }
+        close();
     }
 
     // Method to open the socket and bind it, returning a string indicating success (empty) or failure (error message)
@@ -40,30 +101,12 @@ public:
         recvAddr.sin_addr.s_addr = inet_addr(m_ip.c_str());
 
         if (bind(sockfd, (sockaddr *) &recvAddr, sizeof(recvAddr)) == -1) {
-            close(sockfd);
+            ::close(sockfd);
             sockfd = -1;  // Mark socket as invalid
             return "Error binding socket: " + std::string(strerror(errno));
         }
 
         return "";  // Success
-    }
-
-    // Method to read from the socket, filling the contents string and returning the number of bytes read
-    int readSocket(std::string &contents) {
-        if (sockfd == -1) {
-            std::cerr << "Socket is not open." << std::endl;
-            return -1;
-        }
-
-        char tempBuffer[1024];
-        memset(tempBuffer, 0, sizeof(tempBuffer));
-
-        int n = recvfrom(sockfd, tempBuffer, sizeof(tempBuffer) - 1, 0, nullptr, nullptr);
-        if (n > 0) {
-            buffer.append(tempBuffer, n);  // Append received data to internal buffer
-        } 
-        contents = buffer;  // Return the current buffer content
-        return n;
     }
 
     // Method to read a sentence from the buffer using specified start and end characters
@@ -96,5 +139,40 @@ public:
             return std::string(strerror(errno));
         }
         return ""; 
+    }
+
+    // Clear the internal buffer
+    void clearBuffer() {
+        clearInternalBuffer();
+    }
+
+    // Get the size of the internal buffer
+    size_t getBufferSize() const {
+        return buffer.size();
+    }
+
+    // Clear both internal and socket buffers
+    void clear() {
+        clearInternalBuffer();
+        clearSocketBuffer();
+    }
+
+    // Check if socket is open
+    bool isOpen() const {
+        return sockfd != -1;
+    }
+
+    // Close the socket
+    void close() {
+        if (sockfd != -1) {
+            ::close(sockfd);
+            sockfd = -1;
+        }
+    }
+
+    // Reopen the socket
+    std::string reopen() {
+        close();
+        return open();
     }
 };

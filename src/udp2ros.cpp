@@ -52,6 +52,8 @@ public:
         }
         // Open the UDP socket
         std::string err = socket_client.open();
+        // Clear the internal buffer and socket buffer
+        socket_client.clear();
         if (!err.empty())
         {
             ROS_ERROR("Failed to open UDP socket: %s", err.c_str());
