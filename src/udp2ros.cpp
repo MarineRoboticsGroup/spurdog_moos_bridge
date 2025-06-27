@@ -229,7 +229,7 @@ private:
         std::string item;
         // Define the MOOSDB keys we're interested in
         const std::unordered_set<std::string> inWaterKeys = {"IN_WATER"};
-        const std::unordered_set<std::string> navStateKeys = {"NAV_X", "NAV_Y", "NAV_DEPTH", "NAV_ROLL", "NAV_PITCH", "NAV_YAW"};
+        const std::unordered_set<std::string> navStateKeys = {"NAV_X", "NAV_Y", "NAV_DEPTH", "NAV_ROLL", "NAV_PITCH", "NAV_HEADING"};
         const std::unordered_set<std::string> gpsKeys = {"NAV_X_GPS", "NAV_Y_GPS", "HDOP"};
         const std::unordered_set<std::string> soundSpeedKeys = {"BAR30_TEMP_C", "BAR30_PRES_KPA", "BAR_SOS"};
 
@@ -375,7 +375,7 @@ private:
         msg.pose.position.y = nav_data.at("NAV_Y");
         msg.pose.position.z = nav_data.at("NAV_DEPTH");
         // Convert roll, pitch, yaw to quaternion
-        Quaternion q = rpyToQuaternion(nav_data.at("NAV_ROLL"), nav_data.at("NAV_PITCH"), nav_data.at("NAV_YAW"), true);
+        Quaternion q = rpyToQuaternion(nav_data.at("NAV_ROLL"), nav_data.at("NAV_PITCH"), nav_data.at("NAV_HEADING"), true);
         msg.pose.orientation.x = q.x;
         msg.pose.orientation.y = q.y;
         msg.pose.orientation.z = q.z;
@@ -491,10 +491,15 @@ private:
             msg.header.stamp = convertUDPTimestamp2ROS("Navigator", imu_data[0]); //verified
             msg.header.frame_id = "navigator_ahrs"; // Set the frame_id for the IMU message
             // Set the orientation
-            msg.orientation.x = imu_data[18];
-            msg.orientation.y = imu_data[19];
-            msg.orientation.z = imu_data[20];
-            msg.orientation.w = imu_data[17];
+            Quaternion q = rpyToQuaternion(imu_data[13], imu_data[14], imu_data[16],false); // 26JUN change from yaw to heading
+            msg.orientation.x = q.x;
+            msg.orientation.y = q.y;
+            msg.orientation.z = q.z;
+            msg.orientation.w = q.w;
+            // msg.orientation.x = imu_data[18];
+            // msg.orientation.y = imu_data[19];
+            // msg.orientation.z = imu_data[20];
+            // msg.orientation.w = imu_data[17];
             // Set the angular velocity
             msg.angular_velocity.x = imu_data[10];
             msg.angular_velocity.y = imu_data[11];
@@ -562,7 +567,8 @@ private:
             // Set the orientation from rpy
             // Assuming imu_data[10] is roll, imu_data[11] is pitch, imu_data[12] is yaw
             // Convert roll, pitch, yaw to quaternion (assuming in rads)
-            Quaternion q = rpyToQuaternion(imu_data[10], imu_data[11], imu_data[12],false);
+            //Quaternion q = rpyToQuaternion(imu_data[10], imu_data[11], imu_data[12],false);
+            Quaternion q = rpyToQuaternion(imu_data[10], imu_data[11], imu_data[13],false); // 26JUN change from yaw to heading
             msg.orientation.x = q.x;
             msg.orientation.y = q.y;
             msg.orientation.z = q.z;
