@@ -801,7 +801,7 @@ int main(int argc, char **argv)
     UDPToROSPublisher pub_nav_cv7(nh, "192.168.10.255", 9104, cv7_sleep_time_ms, "cv7_ahrs", "cv7_ahrs");
     // Create a ROSToUDP publisher for the nav_est topic
     //ROSToUDPPublisher pub_nav_est(nh, "nav_est", "192.168.10.255", 9105);
-    //ROSToUDPPublisher pub_led(nh, "led_command", "192.168.10.255", 9105);
+    ROSToUDPPublisher pub_led(nh, "led_command", "192.168.10.255", 9105);
 
     std::thread t1([&]()
         { pub_moosdb.run(); });
@@ -811,14 +811,15 @@ int main(int argc, char **argv)
         { pub_nav_cv7.run(); });
     std::thread t4([&]()
         { pub_dvl_pdx.run(); });
-    // std::thread t4([&]()
-    //     { pub_led.run(); });
+    std::thread t5([&]()
+        { pub_led.run(); });
     // Add more threads for other publishers here
 
     t1.join();
     t2.join();
     t3.join();
     t4.join();
+    t5.join();
     // Join other threads here
 
     return 0;
