@@ -15,7 +15,9 @@ find_package(catkin REQUIRED COMPONENTS
     geometry_msgs
     sensor_msgs
     nav_msgs
-    spurdog_acomms)
+    spurdog_acomms
+    ros_acomms_msgs
+)
 find_package(Boost REQUIRED COMPONENTS system)
 ## System dependencies are found with CMake's conventions
 # find_package(Boost REQUIRED COMPONENTS system)
@@ -121,6 +123,7 @@ catkin_package(
     sensor_msgs
     nav_msgs
     spurdog_acomms
+    ros_acomms_msgs
 #  DEPENDS system_lib
 )
 

@@ -17,7 +17,10 @@
 #include <geometry_msgs/PoseStamped.h>
 #include <geometry_msgs/PoseWithCovarianceStamped.h>
 #include <geometry_msgs/TwistStamped.h>
+#include <ros_acomms_msgs/PingReply.h>
+#include <ros_acomms_msgs/CST.h>
 #include <spurdog_acomms/Bar30SoundSpeed.h>
+#include <spurdog_acomms/AcommsCycleStatus.h>
 #include "networkclient.hpp"
 #include "networkbroker.hpp"
 
@@ -710,12 +713,20 @@ public:
             // Subscribe to the NAV_EST topic
             subscriber_ = nh.subscribe<geometry_msgs::PoseWithCovarianceStamped>(topic, 10, &ROSToUDPPublisher::callbackNAV_EST, this);
             ROS_INFO("Subscribed to ROS topic: %s", topic.c_str());
-        }
-        if (topic == "led_command")
-        {
+        } else if (topic == "led_command") {
             // Subscribe to the LED command topic
             // Note: This topic is expected to be of type std_msgs::String
             subscriber_ = nh.subscribe<std_msgs::String>(topic, 10, &ROSToUDPPublisher::callbackLED, this);
+            ROS_INFO("Subscribed to ROS topic: %s", topic.c_str());
+        } else if (topic == "modem/ping_reply") {
+            // Subscribe to the modem ping reply topic
+            // Note: This topic is expected to be of type ros_acomms_msgs::PingReply
+            subscriber_ = nh.subscribe<ros_acomms_msgs::PingReply>(topic, 10, &ROSToUDPPublisher::callbackPingReply, this);
+            ROS_INFO("Subscribed to ROS topic: %s", topic.c_str());
+        } else if (topic == "comms_cycle_status") {
+            // Subscribe to the comms cycle status topic
+            // Note: This topic is expected to be of type ros_acomms_msgs::CommsCycleStatus
+            subscriber_ = nh.subscribe<spurdog_acomms::AcommsCycleStatus>(topic, 10, &ROSToUDPPublisher::callbackAcommsCycleStatus, this);
             ROS_INFO("Subscribed to ROS topic: %s", topic.c_str());
         }
         else
@@ -774,13 +785,100 @@ private:
         std::string led_command = msg->data;
         // Construct the UDP message
         // |LED_COMMAND=command
-        std::string udp_message = "|LED_COLOR_UPDATE_EXT=" + led_command;
+        std::string udp_message = "<LED_COLOR_UPDATE_EXT=" + led_command + ">";
         // Log the UDP message
         ROS_INFO("Constructed UDP message: %s", udp_message.c_str());
         // Send the UDP message
         socket_broker.send(udp_message);
         ROS_INFO("Sent UDP message: %s", udp_message.c_str());
     }
+
+    void callbackPingReply(const ros_acomms_msgs::PingReply::ConstPtr &msg)
+    {
+        // Extract fields from the PingReply message
+        int src = msg->src;
+        int dest = msg->dest;
+        double owtt = msg->owtt; // One-way travel time in seconds
+        // Extract fields from included CST message
+        double toa_sec = msg->cst.toa.sec + msg->cst.toa.nsec / 1e9; // Convert to seconds
+        double dop = msg->cst.dop;
+        double snr_in = msg->cst.snr_in;
+        double snr_out = msg->cst.snr_out;
+        double noise = msg->cst.noise;
+
+        // Construct the UDP message
+        std::ostringstream oss;
+
+        // Full precision for TOA and OWTT
+        oss << "<ACOMMS_RANGE=" << std::setprecision(15) << toa_sec << ",";
+        oss << src << "," << dest << ",";
+        oss << std::setprecision(15) << owtt << ",";
+
+        // 4 decimal places for snr_in, snr_out, dop, noise
+        oss << std::fixed << std::setprecision(4)
+            << snr_in << "," << snr_out << "," << dop << "," << noise << ">";
+
+        // Final string
+        std::string udp_message = oss.str();
+
+        // Log the UDP message
+        ROS_INFO("Constructed UDP message: %s", udp_message.c_str());
+        // Send the UDP message
+        socket_broker.send(udp_message);
+        ROS_INFO("Sent UDP message: %s", udp_message.c_str());
+    }
+
+    void callbackAcommsCycleStatus(const spurdog_acomms::AcommsCycleStatus::ConstPtr &msg)
+    {
+        // Extract fields from the AcommsCycleStatus message
+        ros::Time status_timestamp = msg->header.stamp;
+        uint16_t cycle_id = msg->header.seq;
+        uint16_t pings_attempted = msg->pings_attempted;
+        uint16_t pings_successful = msg->pings_successful;
+        float pings_pct_successful = msg->pings_pct_successful;
+        float min_range = msg->min_range;
+        float max_range = msg->max_range;
+        ros::Time last_range_timestamp = msg->last_range_timestamp;
+        ros::Duration last_range_interval = msg->last_range_interval;
+        uint8_t last_range_target = msg->last_range_target;
+        float last_range_distance = msg->last_range_distance;
+
+        std::ostringstream oss;
+
+        // Start message
+        oss << "<ACOMMS_CYCLE_STATUS=";
+
+        // Timestamp and cycle ID
+        oss << std::setprecision(15) << status_timestamp.toSec() << "," << cycle_id << ",";
+
+        // Pings
+        oss << pings_attempted << "," << pings_successful << ",";
+
+        // Success rate (2 decimal places)
+        oss << std::fixed << std::setprecision(2) << pings_pct_successful << ",";
+
+        // Ranges (4 decimal places)
+        oss << std::setprecision(4) << min_range << "," << max_range << ",";
+
+        // Last range timestamp and interval (full precision again)
+        oss << std::setprecision(15) << std::defaultfloat << last_range_timestamp.toSec() << "," << last_range_interval.toSec() << ",";
+
+        // Target and last range distance
+        oss << static_cast<int>(last_range_target) << ",";
+        oss << std::fixed << std::setprecision(4) << last_range_distance;
+
+        // End message
+        oss << ">";
+
+        // Final string
+        std::string udp_message = oss.str();
+
+        // Log and send
+        ROS_INFO("Constructed UDP message: %s", udp_message.c_str());
+        socket_broker.send(udp_message);
+        ROS_INFO("Sent UDP message: %s", udp_message.c_str());
+    }
+
 };
 
 // Main Node Function
@@ -802,6 +900,7 @@ int main(int argc, char **argv)
     // Create a ROSToUDP publisher for the nav_est topic
     //ROSToUDPPublisher pub_nav_est(nh, "nav_est", "192.168.10.255", 9105);
     ROSToUDPPublisher pub_led(nh, "led_command", "192.168.10.255", 9105);
+    ROSToUDPPublisher pub_acomms_range(nh, "modem/ping_reply","192.168.10.255", 9105);
 
     std::thread t1([&]()
         { pub_moosdb.run(); });
