@@ -738,9 +738,14 @@ public:
     }
 
     void run()
-    {
-        // Placeholder for publishing logic
-    }
+        {
+            while (ros::ok())
+            {
+                // Spin to process callbacks
+                ros::spinOnce();
+            }
+        }
+
 private:
     ros::Subscriber subscriber_; // Subscriber to the ROS topic
     SocketBroker socket_broker; // Instance of your SocketBroker
@@ -768,9 +773,9 @@ private:
         // Construct the UDP message
         // |NAV_X_EST=x|NAV_Y_EST=y|NAV_ERR_EST=[SMAJ,SMIN,ANGLE]
         std::ostringstream oss;
-        oss << "|NAV_X_EST=" << std::fixed << std::setprecision(3) << x
-            << "|NAV_Y_EST=" << std::fixed << std::setprecision(3) << y
-            << "|NAV_ERR_EST=" << ellipse_params[0] << "," << ellipse_params[1] << "," << ellipse_params[2];
+        oss << "<NAV_X_EST=" << std::fixed << std::setprecision(3) << x << ">"
+            << "<NAV_Y_EST=" << std::fixed << std::setprecision(3) << y << ">"
+            << "<NAV_ERR_EST=" << ellipse_params[0] << "," << ellipse_params[1] << "," << ellipse_params[2] << ">";
         std::string udp_message = oss.str();
         // Log the UDP message
         ROS_INFO("Constructed UDP message: %s", udp_message.c_str());
@@ -810,13 +815,15 @@ private:
         std::ostringstream oss;
 
         // Full precision for TOA and OWTT
-        oss << "<ACOMMS_RANGE=" << std::setprecision(15) << toa_sec << ",";
-        oss << src << "," << dest << ",";
-        oss << std::setprecision(15) << owtt << ",";
-
-        // 4 decimal places for snr_in, snr_out, dop, noise
-        oss << std::fixed << std::setprecision(4)
-            << snr_in << "," << snr_out << "," << dop << "," << noise << ">";
+        oss << "<ACOMMS_RANGE=";
+        oss << "timestamp="<< std::setprecision(15) << toa_sec << ",";
+        oss << "ping_src=" << src << ",";
+        oss << "ping_dest=" << dest << ",";
+        oss << "owtt=" << std::setprecision(15) << owtt << ",";
+        oss << "snr_in=" << std::fixed << std::setprecision(4) << snr_in << ",";
+        oss << "snr_out=" << std::fixed << std::setprecision(4) << snr_out << ",";
+        oss << "dop=" << std::fixed << std::setprecision(4) << dop << ",";
+        oss << "rss=" << std::fixed << std::setprecision(4) << noise;
 
         // Final string
         std::string udp_message = oss.str();
@@ -849,23 +856,21 @@ private:
         oss << "<ACOMMS_CYCLE_STATUS=";
 
         // Timestamp and cycle ID
-        oss << std::setprecision(15) << status_timestamp.toSec() << "," << cycle_id << ",";
-
-        // Pings
-        oss << pings_attempted << "," << pings_successful << ",";
-
-        // Success rate (2 decimal places)
-        oss << std::fixed << std::setprecision(2) << pings_pct_successful << ",";
-
-        // Ranges (4 decimal places)
-        oss << std::setprecision(4) << min_range << "," << max_range << ",";
-
-        // Last range timestamp and interval (full precision again)
-        oss << std::setprecision(15) << std::defaultfloat << last_range_timestamp.toSec() << "," << last_range_interval.toSec() << ",";
-
-        // Target and last range distance
-        oss << static_cast<int>(last_range_target) << ",";
-        oss << std::fixed << std::setprecision(4) << last_range_distance;
+        oss << std::setprecision(15) << "timestamp=" << status_timestamp.toSec() << ",";
+        oss << "seq=" << cycle_id << ",";
+        // Pings attempted, successful, and percentage successful
+        oss << "pings_attempted=" << pings_attempted << ",";
+        oss << "pings_successful=" << pings_successful << ",";
+        oss << "pings_pct_successful=" << std::fixed << std::setprecision(2) << pings_pct_successful << ",";
+        // Min and max range
+        oss << "min_range=" << std::fixed << std::setprecision(4) << min_range << ",";
+        oss << "max_range=" << std::fixed << std::setprecision(4) << max_range << ",";
+        // Last range timestamp and interval
+        oss << "last_range_timestamp=" << std::setprecision(15) << last_range_timestamp.toSec() << ",";
+        oss << "last_range_interval=" << std::setprecision(15) << last_range_interval.toSec() << ",";
+        // Last range target and distance
+        oss << "last_range_target=" << static_cast<int>(last_range_target) << ",";
+        oss << "last_range_distance=" << std::fixed << std::setprecision(4) << last_range_distance;
 
         // End message
         oss << ">";
@@ -901,6 +906,7 @@ int main(int argc, char **argv)
     //ROSToUDPPublisher pub_nav_est(nh, "nav_est", "192.168.10.255", 9105);
     ROSToUDPPublisher pub_led(nh, "led_command", "192.168.10.255", 9105);
     ROSToUDPPublisher pub_acomms_range(nh, "modem/ping_reply","192.168.10.255", 9105);
+    ROSToUDPPublisher pub_acomms_status(nh, "comms_cycle_status","192.168.10.255", 9105);
 
     std::thread t1([&]()
         { pub_moosdb.run(); });
@@ -912,6 +918,10 @@ int main(int argc, char **argv)
         { pub_dvl_pdx.run(); });
     std::thread t5([&]()
         { pub_led.run(); });
+    std::thread t6([&]()
+        { pub_acomms_range.run(); });
+    std::thread t7([&]()
+        { pub_acomms_status.run(); });
     // Add more threads for other publishers here
 
     t1.join();
@@ -919,6 +929,8 @@ int main(int argc, char **argv)
     t3.join();
     t4.join();
     t5.join();
+    t6.join();
+    t7.join();
     // Join other threads here
 
     return 0;
