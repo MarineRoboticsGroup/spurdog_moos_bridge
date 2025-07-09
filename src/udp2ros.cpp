@@ -21,6 +21,7 @@
 #include <ros_acomms_msgs/CST.h>
 #include <spurdog_acomms/Bar30SoundSpeed.h>
 #include <spurdog_acomms/AcommsCycleStatus.h>
+#include <spurdog_acomms/ReceivedSignalStats.h>
 #include "networkclient.hpp"
 #include "networkbroker.hpp"
 
@@ -728,6 +729,10 @@ public:
             // Note: This topic is expected to be of type ros_acomms_msgs::CommsCycleStatus
             subscriber_ = nh.subscribe<spurdog_acomms::AcommsCycleStatus>(topic, 10, &ROSToUDPPublisher::callbackAcommsCycleStatus, this);
             ROS_INFO("Subscribed to ROS topic: %s", topic.c_str());
+        } else if (topic == "received_signal_stats"){
+            // Subscribe to the received signal statistics topic
+            subscriber_ = nh.subscribe<spurdog_acomms::ReceivedSignalStats>(topic, 10, &ROSToUDPPublisher::callbackReceivedSignalStats, this);
+            ROS_INFO("Subscribed to ROS topic: %s", topic.c_str());
         }
         else
         {
@@ -884,6 +889,92 @@ private:
         ROS_INFO("Sent UDP message: %s", udp_message.c_str());
     }
 
+    void callbackReceivedSignalStats(const spurdog_acomms::ReceivedSignalStats::ConstPtr &msg)
+    {
+        // Extract fields from the ReceivedSignalStats message
+        // Header header
+        // # Acomms Header Info
+        // time toa
+        // int16 src
+        // int16 dest
+        // string signal_type
+        // int32 carrier
+        // int32 bandwidth
+        // int8 rate_num
+        // string packet_type
+        // # Selected CST Data (always filled)
+        // uint16 mfd_peak
+        // int16 mfd_pow
+        // int16 mfd_ratio
+        // int16 mfd_spl
+        // int16 snr_rss
+        // float32 snr_in
+        // float32 snr_out
+        // float32 mse
+        // float32 dop
+        // int16 noise
+        // # Selected Range Data (0 if not a range packet)
+        // int8 tx_level
+        // float32 owtt
+        // float32 tat
+
+        // Extract the fields
+        ros::Time status_timestamp = msg->header.stamp;
+        uint16_t range_id = msg->header.seq;
+        int16_t src = msg->src;
+        int16_t dest = msg->dest;
+        std::string signal_type = msg->signal_type;
+        int32_t carrier = msg->carrier;
+        int32_t bandwidth = msg->bandwidth;
+        int8_t rate_num = msg->rate_num;
+        std::string packet_type = msg->packet_type;
+        uint16_t mfd_peak = msg->mfd_peak;
+        int16_t mfd_pow = msg->mfd_pow;
+        int16_t mfd_ratio = msg->mfd_ratio;
+        int16_t mfd_spl = msg->mfd_spl;
+        int16_t snr_rss = msg->snr_rss;
+        float snr_in = msg->snr_in;
+        float snr_out = msg->snr_out;
+        float mse = msg->mse;
+        float dop = msg->dop;
+        int16_t noise = msg->noise;
+        int8_t tx_level = msg->tx_level;
+        float owtt = msg->owtt; // One-way travel time in seconds
+        float tat = msg->tat; // Two-way travel time in seconds
+
+        // Construct the UDP message
+        std::ostringstream oss;
+        oss << "<RCV_SIGNAL_STATS=";
+        oss << "timestamp=" << std::setprecision(15) << status_timestamp.toSec() << ",";
+        oss << "range_id=" << range_id << ",";
+        oss << "src=" << src << ",";
+        oss << "dest=" << dest << ",";
+        oss << "signal_type=" << signal_type << ",";
+        oss << "carrier=" << carrier << ",";
+        oss << "bandwidth=" << bandwidth << ",";
+        oss << "rate_num=" << static_cast<int>(rate_num) << ",";
+        oss << "packet_type=" << packet_type << ",";
+        oss << "mfd_peak=" << mfd_peak << ",";
+        oss << "mfd_pow=" << mfd_pow << ",";
+        oss << "mfd_ratio=" << mfd_ratio << ",";
+        oss << "mfd_spl=" << mfd_spl << ",";
+        oss << "snr_rss=" << snr_rss << ",";
+        oss << "snr_in=" << std::fixed << std::setprecision(4) << snr_in << ",";
+        oss << "snr_out=" << std::fixed << std::setprecision(4) << snr_out << ",";
+        oss << "mse=" << std::fixed << std::setprecision(4) << mse << ",";
+        oss << "dop=" << std::fixed << std::setprecision(4) << dop << ",";
+        oss << "noise=" << noise << ",";
+        oss << "tx_level=" << static_cast<int>(tx_level) << ",";
+        oss << "owtt=" << std::fixed << std::setprecision(4) << owtt << ",";
+        oss << "tat=" << std::fixed << std::setprecision(4) << tat << ">";
+
+        // Final string
+        std::string udp_message = oss.str();
+        // Log the UDP message
+        //ROS_INFO("Constructed UDP message: %s", udp_message.c_str());
+        // Send the UDP message
+        socket_broker.send(udp_message);
+    }
 };
 
 // Main Node Function
@@ -907,6 +998,7 @@ int main(int argc, char **argv)
     ROSToUDPPublisher pub_led(nh, "led_command", "192.168.10.255", 9105);
     ROSToUDPPublisher pub_acomms_range(nh, "modem/ping_reply","192.168.10.255", 9105);
     ROSToUDPPublisher pub_acomms_status(nh, "comms_cycle_status","192.168.10.255", 9105);
+    ROSToUDPPublisher pub_signal_stats(nh, "recieved_signal_stats","192.168.10.255", 9105);
 
     std::thread t1([&]()
         { pub_moosdb.run(); });
@@ -922,6 +1014,8 @@ int main(int argc, char **argv)
         { pub_acomms_range.run(); });
     std::thread t7([&]()
         { pub_acomms_status.run(); });
+    std::thread t8([&]()
+        { pub_signal_stats.run(); });
     // Add more threads for other publishers here
 
     t1.join();
@@ -931,6 +1025,7 @@ int main(int argc, char **argv)
     t5.join();
     t6.join();
     t7.join();
+    t8.join();
     // Join other threads here
 
     return 0;
