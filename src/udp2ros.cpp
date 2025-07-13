@@ -998,7 +998,7 @@ int main(int argc, char **argv)
     ROSToUDPPublisher pub_led(nh, "led_command", "192.168.10.255", 9105);
     ROSToUDPPublisher pub_acomms_range(nh, "modem/ping_reply","192.168.10.255", 9105);
     ROSToUDPPublisher pub_acomms_status(nh, "comms_cycle_status","192.168.10.255", 9105);
-    ROSToUDPPublisher pub_signal_stats(nh, "recieved_signal_stats","192.168.10.255", 9105);
+    ROSToUDPPublisher pub_signal_stats(nh, "received_signal_stats","192.168.10.255", 9105);
 
     std::thread t1([&]()
         { pub_moosdb.run(); });
