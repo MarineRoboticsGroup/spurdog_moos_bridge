@@ -34,7 +34,7 @@ public:
     {
         m_start_time = ros::Time::now(); // Initialize start time (for timestamp correction)
 
-        // Initialize ros publisher based on message type
+        // Initialize ROS publisher based on message type
         if (message_type_ == "moosdb")
         {
             publisher_nav_state_ = nh.advertise<geometry_msgs::PoseStamped>("nav_state", 10);
