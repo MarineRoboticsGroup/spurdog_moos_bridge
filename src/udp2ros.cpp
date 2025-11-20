@@ -22,6 +22,7 @@
 #include <spurdog_acomms/Bar30SoundSpeed.h>
 #include <spurdog_acomms/AcommsCycleStatus.h>
 #include <spurdog_acomms/ReceivedSignalStats.h>
+#include <spurdog_acomms/LandmarkStats.h>
 #include "networkclient.hpp"
 #include "networkbroker.hpp"
 
@@ -646,6 +647,10 @@ public:
             subscriber_ = nh.subscribe<spurdog_acomms::ReceivedSignalStats>(topic, 10, &ROSToUDPPublisher::callbackReceivedSignalStats, this);
             ROS_INFO("Subscribed to ROS topic: %s", topic.c_str());
 
+        } else if (topic == "landmark_stats/all") {
+            subscriber_ = nh.subscribe<spurdog_acomms::LandmarkStats>(topic, 10, &ROSToUDPPublisher::callbackLandmarkStats, this);
+            ROS_INFO("Subscribed to ROS topic: %s", topic.c_str());
+
         }
         else
         {
@@ -870,6 +875,40 @@ private:
         // Send the UDP message
         socket_broker.send(udp_message);
     }
+
+    void callbackLandmarkStats(const spurdog_acomms::LandmarkStats::ConstPtr &msg)
+    {
+        // Extract fields from the LandmarkStats message
+        std::string landmark_name = msg->landmark_name;
+        int16_t landmark_src = msg->landmark_src;
+        uint32_t pings_sent = msg->pings_sent_to_landmark;
+        uint32_t replies_received = msg->ping_replies_received;
+        float success_rate = msg->success_rate_percent;
+        float recent_success = msg->recent_success_rate_percent;
+        float last_snr_in = msg->last_snr_in;
+        float last_snr_out = msg->last_snr_out;
+        float last_range = msg->last_range_meters;
+        double last_ping_time = msg->last_successful_ping_time.toSec();
+        double time_since_reply = msg->time_since_last_reply.toSec();
+        bool is_responsive = msg->is_responsive;
+        
+        // Construct UDP message for alog
+        std::ostringstream oss;
+        oss << "<LANDMARK_STATS_" << landmark_name << "=";
+        oss << "src=" << landmark_src << ",";
+        oss << "pings_sent=" << pings_sent << ",";
+        oss << "replies=" << replies_received << ",";
+        oss << "success_rate=" << std::fixed << std::setprecision(2) << success_rate << ",";
+        oss << "recent_success=" << std::fixed << std::setprecision(2) << recent_success << ",";
+        oss << "last_snr_in=" << std::fixed << std::setprecision(2) << last_snr_in << ",";
+        oss << "last_snr_out=" << std::fixed << std::setprecision(2) << last_snr_out << ",";
+        oss << "last_range=" << std::fixed << std::setprecision(3) << last_range << ",";
+        oss << "time_since_reply=" << std::fixed << std::setprecision(2) << time_since_reply << ",";
+        oss << "responsive=" << (is_responsive ? "true" : "false");
+        oss << ">";
+        
+        socket_broker.send(oss.str());
+    }
 };
 
 // Main Node Function
@@ -893,6 +932,7 @@ int main(int argc, char **argv)
     ROSToUDPPublisher pub_acomms_range(nh, "modem/ping_reply","192.168.10.255", 9105);
     ROSToUDPPublisher pub_acomms_status(nh, "comms_cycle_status","192.168.10.255", 9105);
     ROSToUDPPublisher pub_signal_stats(nh, "received_signal_stats","192.168.10.255", 9105);
+    ROSToUDPPublisher pub_landmark_stats(nh, "landmark_stats/all","192.168.10.255", 9105);
     // TODO: Add a publisher for NAV_EST topic once estimators are available
 
     // Run each publisher in its own thread
@@ -912,6 +952,8 @@ int main(int argc, char **argv)
         { pub_acomms_status.run(); });
     std::thread t8([&]()
         { pub_signal_stats.run(); });
+    std::thread t9([&]()
+        { pub_landmark_stats.run(); });
 
     // Join other threads here
     t1.join();
@@ -922,6 +964,7 @@ int main(int argc, char **argv)
     t6.join();
     t7.join();
     t8.join();
+    t9.join();
 
     return 0;
 }
